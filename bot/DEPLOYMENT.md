@@ -211,6 +211,33 @@ fly scale count 1  # start again
 
 ## Monitoring and Alerting
 
+The bot exposes Prometheus text metrics at `GET /metrics` on port `3000` by
+default (`HEALTH_CHECK_PORT`), alongside the existing `/health/live`,
+`/health/ready`, and JSON `/health/metrics` endpoints. The RPC counters record
+success/error for measured Soroban calls, and the histogram records each call's
+latency, including failed attempts. Health checks and application health
+metrics remain compatible.
+
+For Docker Compose, the health port is exposed to peer containers only. Add a
+Prometheus scrape target on the same Compose network:
+
+```yaml
+scrape_configs:
+  - job_name: predinex-settlement-bot
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["settlement-bot:3000"]
+```
+
+Load [`monitoring/prometheus-alerts.yml`](monitoring/prometheus-alerts.yml) as
+Prometheus rules. It defines an RPC p95 latency alert (>2 seconds for 10
+minutes), multi-window error-budget burn alerts, and an unavailable-metrics
+alert. The starting SLO is 99.5% successful RPC requests over 30 days; see the
+[operations runbook](../docs/DEPLOYMENT_RUNBOOK.md#monitoring-dashboard-setup)
+for the SLI, thresholds, and severity routing. For non-Compose deployments,
+make port 3000 reachable only by the private monitoring network; do not expose
+the metrics endpoint publicly.
+
 The bot emits structured JSON logs to stdout/stderr. Each log line contains:
 - `ts` — ISO-8601 timestamp
 - `level` — `debug` | `info` | `warn` | `error`

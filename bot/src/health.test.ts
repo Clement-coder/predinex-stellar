@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { HealthServer } from "./health.js";
+import { observeRpcCall, renderRpcMetrics, resetRpcMetrics } from "./rpc-metrics.js";
 import type { Poller } from "./poller.js";
 import type { PollerMetrics } from "./types.js";
 
@@ -41,6 +42,7 @@ describe("HealthServer", () => {
 
   afterEach(async () => {
     await server?.stop();
+    resetRpcMetrics();
   });
 
   it("responds 200 on /health/live", async () => {
@@ -112,6 +114,29 @@ describe("HealthServer", () => {
     expect(body.lastSettlementAt).toBe("2026-07-25T00:00:00.000Z");
     expect(body.pendingPoolsCount).toBe(7);
     expect(body.errorCount).toBe(2);
+  });
+
+  it("exposes Prometheus RPC request and latency metrics on /metrics", async () => {
+    await observeRpcCall("getAccount", async () => "account");
+    await expect(
+      observeRpcCall("simulateTransaction", async () => {
+        throw new Error("RPC unavailable");
+      }),
+    ).rejects.toThrow("RPC unavailable");
+
+    server = new HealthServer(makeFakePoller(), 0);
+    await server.start();
+    baseUrl = `http://127.0.0.1:${server.boundPort}`;
+
+    const res = await fetch(`${baseUrl}/metrics`);
+    const body = await res.text();
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/plain");
+    expect(body).toContain('predinex_rpc_requests_total{operation="getAccount",outcome="success"} 1');
+    expect(body).toContain('predinex_rpc_requests_total{operation="simulateTransaction",outcome="error"} 1');
+    expect(body).toContain('predinex_rpc_request_duration_seconds_bucket{operation="getAccount",le="+Inf"} 1');
+    expect(renderRpcMetrics()).toBe(body);
   });
 
   it("responds 404 for unknown paths", async () => {

@@ -30,6 +30,7 @@ import type { BotConfig } from "./config.js";
 import type { SettlementAttempt } from "./types.js";
 import { logger } from "./logger.js";
 import { withRetry } from "./retry.js";
+import { observeRpcCall } from "./rpc-metrics.js";
 
 /** Base transaction fee in stroops */
 const BASE_FEE = "1000";
@@ -120,7 +121,9 @@ async function submitTransaction(
   signal?: AbortSignal,
 ): Promise<{ hash: string; returnValue: unknown }> {
   assembledTx.sign(keypair);
-  const submission = await server.sendTransaction(assembledTx);
+  const submission = await observeRpcCall("sendTransaction", () =>
+    server.sendTransaction(assembledTx),
+  );
 
   if (submission.status === "ERROR") {
     throw new Error(
@@ -139,7 +142,9 @@ async function submitTransaction(
     if (signal?.aborted) {
       throw new Error("Transaction polling aborted");
     }
-    const txResult = await server.getTransaction(hash);
+    const txResult = await observeRpcCall("getTransaction", () =>
+      server.getTransaction(hash),
+    );
 
     if (txResult.status === rpc.Api.GetTransactionStatus.SUCCESS) {
       return { hash, returnValue: txResult.returnValue };
@@ -171,7 +176,9 @@ async function submitSettleBatch(
   validateSettlementOutcomes(candidates);
 
   const callerAddress = keypair.publicKey();
-  const sourceAccount = await server.getAccount(callerAddress);
+  const sourceAccount = await observeRpcCall("getAccount", () =>
+    server.getAccount(callerAddress),
+  );
   const contract = new Contract(contractId);
 
   // Build the pools Vec<PoolSettleRequest> as ScVal
@@ -198,7 +205,9 @@ async function submitSettleBatch(
     .build();
 
   // Simulate to get resource estimate and check for errors
-  const simulation = await server.simulateTransaction(tx);
+  const simulation = await observeRpcCall("simulateTransaction", () =>
+    server.simulateTransaction(tx),
+  );
   if (rpc.Api.isSimulationError(simulation)) {
     throw new Error(`Simulation failed: ${simulation.error}`);
   }

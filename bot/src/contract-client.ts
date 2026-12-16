@@ -20,6 +20,7 @@ import type { BotConfig } from "./config.js";
 import type { Pool, PoolStatus } from "./types.js";
 import { logger } from "./logger.js";
 import { withRetry } from "./retry.js";
+import { observeRpcCall } from "./rpc-metrics.js";
 
 /** Maximum ledger sequence validity window for simulation txns (5 min at ~5s/ledger) */
 const SIMULATE_TIMEOUT_SECS = 60;
@@ -40,7 +41,9 @@ async function simulateContractCall(
 ): Promise<unknown> {
   return withRetry(
     async () => {
-      const sourceAccount = await server.getAccount(sourcePublicKey);
+      const sourceAccount = await observeRpcCall("getAccount", () =>
+        server.getAccount(sourcePublicKey),
+      );
 
       const contract = new Contract(contractId);
       const tx = new TransactionBuilder(sourceAccount, {
@@ -51,7 +54,9 @@ async function simulateContractCall(
         .setTimeout(SIMULATE_TIMEOUT_SECS)
         .build();
 
-      const result = await server.simulateTransaction(tx);
+      const result = await observeRpcCall("simulateTransaction", () =>
+        server.simulateTransaction(tx),
+      );
 
       if (rpc.Api.isSimulationError(result)) {
         throw new Error(
@@ -274,7 +279,9 @@ export class ContractClient {
     { healthy: true; latestLedger: number } | { healthy: false; error: string }
   > {
     try {
-      const health = await this.server.getHealth();
+      const health = await observeRpcCall("getHealth", () =>
+        this.server.getHealth(),
+      );
       return { healthy: true, latestLedger: health.latestLedger };
     } catch (err) {
       return { healthy: false, error: String(err) };

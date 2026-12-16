@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Bot configuration loaded from environment variables.
  *
  * All required variables are validated at startup. The process exits
@@ -8,6 +8,7 @@
 
 import { Keypair, Networks } from "@stellar/stellar-sdk";
 import "dotenv/config";
+import { logger } from "./logger.js";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -34,7 +35,12 @@ export interface BotConfig {
   pollIntervalMs: number;
   batchSize: number;
 
-  /** Max pools per settle_pools transaction (1-–50). */
+  /** Default budget for every outbound upstream call. */
+  upstreamTimeoutMs?: number;
+  /** Optional RPC-specific override. */
+  rpcTimeoutMs?: number;
+
+  /** Max pools per settle_pools transaction (1-â€“50). */
   settleBatchSize: number;
 
   // Settlement
@@ -43,7 +49,7 @@ export interface BotConfig {
   defaultWinningOutcome: number;
 
   // Incentives
-  /** Volume bonus percentage (0–100) applied to calculateVolumeBonus. */
+  /** Volume bonus percentage (0â€“100) applied to calculateVolumeBonus. */
   volumeBonusPercent: number;
 
   // Oracle resolution
@@ -51,10 +57,23 @@ export interface BotConfig {
   oracleUrl: string | null;
   /** Bearer token sent as Authorization header to the oracle. Null = no auth. */
   oracleSecret: string | null;
+  /** Tokens refilled per second for each oracle provider origin. */
+  oracleRequestsPerSecond: number;
+  /** Initial token bucket capacity for each oracle provider origin. */
+  oracleRateLimitBurst: number;
+  /** Maximum simultaneous requests to one oracle provider origin. */
+  oracleMaxConcurrency: number;
+  /** Whether requests over the current provider budget wait or fail immediately. */
+  oracleRateLimitMode: "wait" | "reject";
+  /** Total attempts for transient oracle failures, including the first attempt. */
+  oracleRetryMaxAttempts: number;
+  oracleRetryBaseDelayMs: number;
+  oracleRetryMaxDelayMs: number;
+  oracleRequestTimeoutMs: number;
   /**
    * When true, pools whose outcome could not be resolved by the oracle or
    * on-chain data fall back to defaultWinningOutcome.
-   * When false (the default), unresolvable pools are skipped — more safe for production.
+   * When false (the default), unresolvable pools are skipped â€” more safe for production.
    */
   oracleFallbackToDefault: boolean;
 
@@ -69,6 +88,10 @@ export interface BotConfig {
   // Notifications
   webhookUrl: string | null;
   webhookSecret: string | null;
+  /** Optional friendly label for webhook delivery alerts. */
+  webhookConsumerName?: string;
+  webhookFailureThreshold?: number;
+  webhookFailureWindowMs?: number;
   /** Timeout in milliseconds for a single webhook delivery attempt. */
   webhookTimeoutMs: number;
 
@@ -115,7 +138,7 @@ function parseLogLevel(value: string): LogLevel {
   if (["debug", "info", "warn", "error"].includes(value)) {
     return value as LogLevel;
   }
-  console.warn(`[config] Unknown LOG_LEVEl="${value}", defaulting to "info"`);
+  logger.warn("config_unknown_log_level", { value, fallback: "info" });
   return "info";
 }
 
@@ -171,10 +194,13 @@ export function loadConfig(): BotConfig {
 
   const pollIntervalMs = parsePositiveInt(optionalEnv("POLL_INTERVAL_MS", "300000"), "POLL_INTERVAL_MS", errors);
   const batchSize = parsePositiveInt(optionalEnv("BATCH_SIZE", "100"), "BATCH_SIZE", errors);
+  const upstreamTimeoutMs = parsePositiveInt(optionalEnv("UPSTREAM_TIMEOUT_MS", "15000"), "UPSTREAM_TIMEOUT_MS", errors);
+  const rpcTimeoutMs = parsePositiveInt(optionalEnv("RPC_TIMEOUT_MS", String(upstreamTimeoutMs)), "RPC_TIMEOUT_MS", errors);
   if (batchSize > 100) {
-    console.warn(
-      `[config] BATCH_SIZE=${batchSize} exceeds contract maximum of 100, clamping to 100`,
-    );
+    logger.warn("config_batch_size_clamped", {
+      batchSize,
+      maxBatchSize: 100,
+    });
   }
 
   const settleBatchSize = parseSettleBatchSize(optionalEnv("SETTLE_BATCH_SIZE", "20"), errors);
@@ -204,6 +230,49 @@ export function loadConfig(): BotConfig {
   const oracleFallbackToDefault =
     optionalEnv("ORACLE_FALLBACK_TO_DEFAULT", "false").toLowerCase() ===
     "true";
+  const oracleRequestsPerSecond = parsePositiveInt(
+    optionalEnv("ORACLE_REQUESTS_PER_SECOND", "5"),
+    "ORACLE_REQUESTS_PER_SECOND",
+    errors,
+  );
+  const oracleRateLimitBurst = parsePositiveInt(
+    optionalEnv("ORACLE_RATE_LIMIT_BURST", "5"),
+    "ORACLE_RATE_LIMIT_BURST",
+    errors,
+  );
+  const oracleMaxConcurrency = parsePositiveInt(
+    optionalEnv("ORACLE_MAX_CONCURRENCY", "2"),
+    "ORACLE_MAX_CONCURRENCY",
+    errors,
+  );
+  const rawOracleRateLimitMode = optionalEnv("ORACLE_RATE_LIMIT_MODE", "wait").toLowerCase();
+  if (rawOracleRateLimitMode !== "wait" && rawOracleRateLimitMode !== "reject") {
+    errors.push('ORACLE_RATE_LIMIT_MODE must be "wait" or "reject"');
+  }
+  const oracleRateLimitMode = rawOracleRateLimitMode === "reject" ? "reject" : "wait";
+  const oracleRetryMaxAttempts = parsePositiveInt(
+    optionalEnv("ORACLE_RETRY_MAX_ATTEMPTS", "3"),
+    "ORACLE_RETRY_MAX_ATTEMPTS",
+    errors,
+  );
+  const oracleRetryBaseDelayMs = parsePositiveInt(
+    optionalEnv("ORACLE_RETRY_BASE_DELAY_MS", "500"),
+    "ORACLE_RETRY_BASE_DELAY_MS",
+    errors,
+  );
+  const oracleRetryMaxDelayMs = parsePositiveInt(
+    optionalEnv("ORACLE_RETRY_MAX_DELAY_MS", "10000"),
+    "ORACLE_RETRY_MAX_DELAY_MS",
+    errors,
+  );
+  if (oracleRetryMaxDelayMs < oracleRetryBaseDelayMs) {
+    errors.push("ORACLE_RETRY_MAX_DELAY_MS must be greater than or equal to ORACLE_RETRY_BASE_DELAY_MS");
+  }
+  const oracleRequestTimeoutMs = parsePositiveInt(
+    optionalEnv("ORACLE_REQUEST_TIMEOUT_MS", "10000"),
+    "ORACLE_REQUEST_TIMEOUT_MS",
+    errors,
+  );
 
   const txPollIntervalMs = parsePositiveInt(optionalEnv("TX_POLL_INTERVAL_MS", "3000"), "TX_POLL_INTERVAL_MS", errors);
   const txPollMaxAttempts = parsePositiveInt(optionalEnv("TX_POLL_MAX_ATTEMPTS", "30"), "TX_POLL_MAX_ATTEMPTS", errors);
@@ -224,6 +293,18 @@ export function loadConfig(): BotConfig {
   if (webhookSecret !== null && webhookSecret.length < 16) {
     errors.push(`WEBHOOK_SECRET must be at least 16 characters long`);
   }
+  const webhookConsumerName = optionalEnv("WEBHOOK_CONSUMER_NAME", "");
+  const webhookFailureThreshold = parsePositiveInt(
+    optionalEnv("WEBHOOK_FAILURE_ALERT_THRESHOLD", "5"),
+    "WEBHOOK_FAILURE_ALERT_THRESHOLD",
+    errors,
+  );
+  const webhookFailureWindowSeconds = parsePositiveInt(
+    optionalEnv("WEBHOOK_FAILURE_WINDOW_SECONDS", "900"),
+    "WEBHOOK_FAILURE_WINDOW_SECONDS",
+    errors,
+  );
+  const webhookFailureWindowMs = webhookFailureWindowSeconds * 1000;
   const webhookTimeoutMs = parsePositiveInt(optionalEnv("WEBHOOK_TIMEOUT_MS", "10000"), "WEBHOOK_TIMEOUT_MS", errors);
   const logLevel = parseLogLevel(optionalEnv("LOG_LEVEL", "info"));
 
@@ -245,8 +326,7 @@ export function loadConfig(): BotConfig {
   }
 
   if (errors.length > 0) {
-    console.error("[config] Configuration validation failed:");
-    errors.forEach(e => console.error(`  - ${e}`));
+    logger.error("config_validation_failed", { errors });
     process.exit(1);
   }
 
@@ -260,6 +340,8 @@ export function loadConfig(): BotConfig {
     botPublicKey,
     pollIntervalMs,
     batchSize: Math.min(batchSize, 100),
+    upstreamTimeoutMs,
+    rpcTimeoutMs,
     settleBatchSize,
     dryRun,
     autoSettleEnabled,
@@ -268,12 +350,23 @@ export function loadConfig(): BotConfig {
     oracleUrl,
     oracleSecret,
     oracleFallbackToDefault,
+    oracleRequestsPerSecond,
+    oracleRateLimitBurst,
+    oracleMaxConcurrency,
+    oracleRateLimitMode,
+    oracleRetryMaxAttempts,
+    oracleRetryBaseDelayMs,
+    oracleRetryMaxDelayMs,
+    oracleRequestTimeoutMs,
     txPollIntervalMs,
     txPollMaxAttempts,
     maxRetries,
     retryBaseDelayMs,
     webhookUrl,
     webhookSecret,
+    ...(webhookConsumerName ? { webhookConsumerName } : {}),
+    webhookFailureThreshold,
+    webhookFailureWindowMs,
     webhookTimeoutMs,
     logLevel,
     healthCheckEnabled,

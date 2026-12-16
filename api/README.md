@@ -36,7 +36,7 @@ curl http://localhost:3001/api/openapi.json
 ```
 
 Configuration (`PORT`, `AUTH_SECRET`, `ADMIN_API_KEYS`, `OFFICER_API_KEYS`,
-`ASSESSOR_API_KEYS`) is read from the environment; see `.env.example`.
+`ASSESSOR_API_KEYS`, `USER_API_KEYS`) is read from the environment; see `.env.example`.
 `AUTH_SECRET` is required: the HMAC secret has no built-in default, so the
 server refuses to start when it is missing or blank, and `AuthValidator`
 rejects the publicly known value that older releases fell back to. Use a
@@ -44,6 +44,9 @@ fresh random value per deployment. The test suite generates a random
 `AUTH_SECRET` per run in `vitest.config.ts`. Mutating emergency and
 compliance routes require an `x-api-key` header with the matching role and
 are rate-limited; all routes apply shared auth + rate-limit middleware.
+`USER_API_KEYS` binds individual API keys to Stellar account addresses using
+comma-separated `apiKey=G...` entries; it is required for per-user trade
+exports.
 
 ### Rate limiting
 
@@ -62,14 +65,43 @@ request gets HTTP `429` with a `Retry-After` header (seconds).
 
 Values that are missing or not positive integers fall back to the default.
 
+### Tracing (OpenTelemetry)
+
+Tracing is opt-in and disabled by default; nothing is exported unless
+`OTEL_TRACING_ENABLED=true`. When enabled, every HTTP request gets a span and
+spans are sent to an OTLP/HTTP collector chosen with the standard
+`OTEL_EXPORTER_OTLP_ENDPOINT` variable. Incoming W3C `traceparent` headers are
+continued, and `injectTraceHeaders()` / `withSpan()` in
+`src/middleware/tracing.ts` propagate the context outward and wrap DB calls or
+indexer jobs. The API has no database or indexer code today, so only HTTP
+spans are emitted automatically.
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `OTEL_TRACING_ENABLED` | `false` | Set to `true` to export traces |
+| `OTEL_SERVICE_NAME` | `predinex-api` | Service name reported on spans |
+
 ## API Endpoints
 
 ### GET /api/markets
-List markets one page at a time, ordered by ascending market id.
+List markets one page at a time, ordered by ascending market id by default.
 
-Query parameters: `limit` (1-100, default 20; larger values are capped at 100)
-and `offset` (default 0). Invalid values return `400 VALIDATION_ERROR`. An
-offset past the end returns an empty `data` array.
+Query parameters:
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `limit` | `20` | Page size, 1-100; larger values are capped at 100 |
+| `offset` | `0` | Zero-based index of the first market to return |
+| `status` | *(all non-cancelled)* | One or more statuses: comma-separated (`status=open,settled`) and/or repeated (`status=open&status=settled`). Valid values: `open`, `settled`, `voided`, `cancelled` |
+| `sort` | `id` | Sort field: `id`, `expiry`, `volume`, or `title` |
+| `order` | `asc` | Sort direction: `asc` or `desc` |
+
+Invalid values return `400 VALIDATION_ERROR` with every offending parameter
+reported at once. An offset past the end returns an empty `data` array.
+Cancelled (soft-deleted) markets are excluded unless the `status` filter
+explicitly includes `cancelled`, which requires admin credentials
+(`x-api-key`); other callers get `403 FORBIDDEN`. Pagination totals always
+reflect the filtered set.
 
 **Response:**
 ```json
@@ -80,6 +112,54 @@ offset past the end returns an empty `data` array.
   "timestamp": "2026-01-01T00:00:00.000Z"
 }
 ```
+
+### GET /api/events
+List indexed `place_bet` contract events in ascending ledger order. Use the
+opaque `nextCursor` value to continue from the last event returned; events
+added after the first page will be picked up on a subsequent cursor page when
+their ledger position follows that cursor.
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `cursor` | *(first page)* | Opaque cursor returned as `pagination.nextCursor`; an empty value starts at the beginning |
+| `limit` | `20` | Page size, 1-100; larger values are capped at 100 |
+| `offset` | `0` | Deprecated zero-based offset retained for compatibility; cannot be combined with `cursor` |
+
+The response includes `pagination.nextCursor` when another page is available.
+`offset` and `nextOffset` remain populated for legacy offset requests.
+
+### GET /api/positions
+List current indexed positions. This endpoint keeps its existing `limit` and
+`offset` pagination and optional `market`, `account` and `outcome` filters.
+
+### POST /api/markets
+Validate a market creation request. Body: `title` (non-empty, at most 100
+bytes), `outcomes` (2-20 unique non-empty strings, each at most 50 bytes) and
+`closeTime` (integer unix seconds, 300 s to 31,536,000 s from now). These limits
+mirror the contract and live in `src/services/market-validation.ts`.
+
+Invalid payloads return `400 VALIDATION_ERROR` with one `error.details` entry
+(`{ field, message }`) per violated field. Valid payloads are passed unchanged
+to the configured market creator and return `201`; until on-chain creation is
+wired in they return `501`.
+
+### GET /api/markets/:id/trades/export
+
+Download the caller's market trades as an RFC 4180 CSV attachment. Requests
+must include an `x-api-key` configured in `USER_API_KEYS` as
+`apiKey=STELLAR_ADDRESS` (comma-separated for multiple users); admin/operator
+keys do not implicitly identify a user. Query filters are `from`, `to`
+(inclusive ISO dates/timestamps), `side` (`buy` or `sell`), `limit` (default
+100, maximum 1,000), and `offset`. CSV columns are stable:
+`trade_id,market_id,user_address,side,outcome,amount,price,timestamp,tx_hash`.
+
+The API currently has no built-in transaction indexer. Inject a
+`TradeHistorySource` into `createApp(tradeHistorySource)` or
+`createMarketsRouter(..., ..., tradeHistorySource)` to connect indexed records.
+Until that source is configured, the endpoint returns an explicit
+`503 TRADE_HISTORY_UNAVAILABLE`; it does not report a fabricated empty result.
+The source receives both the market id and authenticated account, and the route
+rechecks ownership before exporting.
 
 ### POST /api/budget/plan
 Create a budget plan
@@ -163,7 +243,8 @@ npm run test:coverage
 
 ## Documentation
 
-See `/docs/BUDGET_PLANNER.md` for complete documentation.
+- [API Integration Examples](../docs/API_INTEGRATION_EXAMPLES.md) — copyable `curl` requests and example responses for headers, auth, versioning, rate limits, errors, health, pagination, and core endpoints.
+- See `/docs/BUDGET_PLANNER.md` for complete budget planner documentation.
 
 ## Issue
 

@@ -7,7 +7,7 @@
 > **Source:** `contracts/predinex/src/lib.rs`
 
 Complete reference for every public entrypoint in `PredinexContract`.  
-Sections: [Pool Management](#pool-management) · [Betting](#betting) · [Settlement](#settlement) · [Claims](#claims) · [Pool Templates](#pool-templates) · [Admin](#admin) · [Queries](#queries)
+Sections: [Pool Management](#pool-management) · [Betting](#betting) · [Settlement](#settlement) · [Claims](#claims) · [Pool Templates](#pool-templates) · [Admin](#admin) · [Queries](#queries) · [Market Lifecycle](MARKET_LIFECYCLE.md)
 
 ---
 
@@ -19,7 +19,8 @@ net_pool  = total_pool_balance − fee
 winnings  = floor(user_winning_bet × net_pool / winning_side_total)
 ```
 
-- Default fee: **200 bps (2%)** — configurable via `set_protocol_fee` (0–1 000 bps).  
+- Default fee: **200 bps (2%)** — configurable via `set_protocol_fee`, bounded by
+  the on-chain cap (defaults to 1,000 bps and cannot exceed that hard ceiling).
 - Fee is credited to the treasury once, on the **first** winner claim.  
 - Rounding dust is swept to treasury on the **final** claim.  
 - Conservation: `treasury_credit + Σ(payouts) == total_pool_balance`.
@@ -556,7 +557,22 @@ pub fn update_pool_template(
 pub fn set_protocol_fee(env: Env, caller: Address, fee_bps: u32) -> Result<(), ContractError>
 ```
 
-**Auth:** treasury recipient. Range: 0–1 000 bps.
+**Auth:** treasury recipient. Range: 0–`get_max_protocol_fee_bps()`.
+
+Configure the upper bound with `set_max_protocol_fee_bps(caller, cap_bps)`;
+the admin or treasury recipient may set it up to the 1,000 bps hard ceiling.
+The current flat fee and every volume-tier fee must fit under a proposed cap.
+Successful cap changes emit `protocol_fee_cap_set`. Over-cap fee updates
+revert with `FeeOutOfBounds`; reverted Soroban transactions do not preserve
+events, so the contract error is the rejection signal.
+
+```rust
+pub fn set_max_protocol_fee_bps(
+    env: Env,
+    caller: Address,
+    cap_bps: u32,
+) -> Result<(), ContractError>
+```
 
 ---
 
@@ -598,6 +614,21 @@ pub fn set_pool_bet_limits(
 ```
 
 **Auth:** pool creator or treasury recipient. `max_bet = 0` means no maximum.
+
+---
+
+### `set_pool_position_cap`
+
+```rust
+pub fn set_pool_position_cap(
+    env: Env,
+    caller: Address,
+    pool_id: u32,
+    max_position: i128,
+) -> Result<(), ContractError>
+```
+
+**Auth:** treasury recipient. Sets the maximum outstanding exposure one account may hold in a pool, in raw base-token units. `0` disables the cap; negative values are rejected with `InvalidBetAmount`.
 
 ---
 
@@ -656,6 +687,7 @@ pub fn rotate_treasury_recipient(
 | `get_withdrawable_treasury` | `() → i128` | Withdrawable treasury (after rate-limit cap) |
 | `get_config` | `() → Result<ContractConfig, ContractError>` | Full contract configuration |
 | `get_protocol_fee` | `() → u32` | Current fee in basis points |
+| `get_max_protocol_fee_bps` | `() → u32` | Configured maximum settlement fee in basis points |
 | `get_creation_fee` | `() → i128` | Current pool creation fee |
 | `is_creation_fee_exempt` | `(account: Address) → bool` | Whether an account is fee-exempt |
 | `get_delegated_settler` | `(pool_id: u32) → Option<Address>` | Delegated settler for a pool |
@@ -1233,6 +1265,17 @@ pub fn get_pool_bet_limits(env: Env, pool_id: u32) -> Option<PoolBetLimits>
 
 **Auth:** TBD  
 **Description:** TBD
+
+---
+
+### `get_pool_position_cap`
+
+```rust
+pub fn get_pool_position_cap(env: Env, pool_id: u32) -> i128
+```
+
+**Auth:** none
+**Description:** Returns the per-market position cap in raw base-token units, or `0` when no cap is configured.
 
 ---
 
@@ -1961,4 +2004,3 @@ pub fn distribute_lp_rewards(env: Env, caller: Address, pool_id: u32, amount: i1
 **Description:** TBD
 
 ---
-

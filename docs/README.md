@@ -1,5 +1,8 @@
 # Operations and documentation index
 
+- [HTTP API Error Code Reference](./API_ERROR_CODES.md) — shared and route-specific HTTP API error codes, response handling, and retry guidance.
+- [Maintenance Window Communication](./MAINTENANCE_COMMUNICATION.md) — announcement checklist and templates for planned maintenance, extensions, and completion.
+- [Contributor Setup Guide](../CONTRIBUTING.md) — prerequisites, local setup, checks, and pull request workflow.
 - [Production Incident Runbook](./INCIDENT_RUNBOOK.md) — severity, escalation, and copyable playbooks for common production incidents.
 - [Paused-Contract Runbook](./PAUSED_CONTRACT_RUNBOOK.md) — detection, caller impact, unpause authorization, and post-incident checks for a globally paused contract.
 - [Oracle Key Rotation](./ORACLE_ROTATION.md) — rotating the settlement signer and resolution-oracle credential, with rollback and verification.

@@ -303,6 +303,8 @@ export class Poller {
   private readonly executor: Executor;
   private readonly config: BotConfig;
   private running = false;
+  /** True while a settlement cycle is executing; prevents overlapping jobs. */
+  private cycleInProgress = false;
   private cycleCount = 0;
   private _sleepTimer: ReturnType<typeof setTimeout> | null = null;
   /** Unique instance identifier for multi-instance debugging */
@@ -340,8 +342,37 @@ export class Poller {
     traceContext?: Record<string, string | string[] | undefined>,
   ): Promise<CycleSummary> {
     const cycleStart = Date.now();
+
+    if (this.cycleInProgress) {
+      logger.warn("Settlement cycle already in progress — skipping duplicate job", {
+        instance: this.instanceId,
+        cycle: this.cycleCount,
+      });
+      return {
+        cycleStartTs: cycleStart,
+        poolsScanned: 0,
+        poolsExpiredUnsettled: 0,
+        settlementsAttempted: 0,
+        settlementsSucceeded: 0,
+        settlementsFailed: 0,
+        durationMs: 0,
+      };
+    }
+
+    this.cycleInProgress = true;
     this.cycleCount++;
 
+    try {
+      return await this.executeCycle(cycleStart, traceContext);
+    } finally {
+      this.cycleInProgress = false;
+    }
+  }
+
+  private executeCycle(
+    cycleStart: number,
+    traceContext?: Record<string, string | string[] | undefined>,
+  ): Promise<CycleSummary> {
     return withWorkerSpan(
       "worker.job.settlement_cycle",
       async () => {

@@ -47,6 +47,7 @@ function MarketsContent() {
     isLoading,
     error,
     refreshError,
+    isStale,
     blockHeightWarning,
     filters,
     assetOptions,
@@ -184,7 +185,10 @@ function MarketsContent() {
             role="status"
             aria-live="polite"
           >
-            <span>{refreshError}</span>
+            <span>
+              {isStale ? 'Showing last successful market data (may be stale). ' : ''}
+              {refreshError}
+            </span>
             <button
               type="button"
               onClick={retry}

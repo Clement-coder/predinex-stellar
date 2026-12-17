@@ -45,6 +45,7 @@ DRY_RUN=true npm start
 | `DEFAULT_WINNING_OUTCOME` | — | `0` | Winning outcome index used when `AUTO_SETTLE_ENABLED=true` |
 | `MAX_RETRIES` | — | `3` | Max transaction retry attempts |
 | `RETRY_BASE_DELAY_MS` | — | `1000` | Base delay for exponential back-off (ms) |
+| `RPC_MAX_CONCURRENT_REQUESTS` | — | `4` | Max concurrent in-flight RPC requests/subscriptions made by the bot |
 | `ORACLE_URL` | — | — | Trusted resolution oracle base URL |
 | `ORACLE_SECRET` | — | — | Optional bearer credential sent to the oracle |
 | `ORACLE_FALLBACK_TO_DEFAULT` | — | `false` | Allow unresolved pools to use `DEFAULT_WINNING_OUTCOME` |
@@ -62,6 +63,8 @@ DRY_RUN=true npm start
 | `WEBHOOK_FAILURE_ALERT_THRESHOLD` | — | `5` | Failed deliveries within the alert window before emitting an alert |
 | `WEBHOOK_FAILURE_WINDOW_SECONDS` | — | `900` | Rolling failure window in seconds |
 | `WEBHOOK_TIMEOUT_MS` | — | `10000` | Timeout for one webhook delivery attempt |
+| `WEBHOOK_MAX_RETRIES` | — | `3` | Total webhook delivery attempts, including the first |
+| `WEBHOOK_RETRY_BASE_DELAY_MS` | — | `1000` | Base delay (ms) for webhook exponential backoff |
 | `LOG_LEVEL` | — | `info` | `debug`, `info`, `warn`, `error` |
 | `BOT_COMMAND_SECRET` | — | — | HMAC-SHA256 secret for verifying signed admin commands (≥ 16 chars). Set this in production to reject unsigned control requests. |
 

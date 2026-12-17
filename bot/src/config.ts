@@ -39,6 +39,8 @@ export interface BotConfig {
   upstreamTimeoutMs?: number;
   /** Optional RPC-specific override. */
   rpcTimeoutMs?: number;
+  /** Maximum concurrent in-flight RPC requests/subscriptions made by the bot. */
+  rpcMaxConcurrentRequests: number;
 
   /** Max pools per settle_pools transaction (1-â€“50). */
   settleBatchSize: number;
@@ -94,6 +96,10 @@ export interface BotConfig {
   webhookFailureWindowMs?: number;
   /** Timeout in milliseconds for a single webhook delivery attempt. */
   webhookTimeoutMs: number;
+  /** Total webhook delivery attempts, including the first. */
+  webhookMaxRetries: number;
+  /** Base delay (ms) for webhook retry exponential backoff. */
+  webhookRetryBaseDelayMs: number;
 
   // Logging
   logLevel: LogLevel;
@@ -206,6 +212,11 @@ export function loadConfig(): BotConfig {
   const batchSize = parsePositiveInt(optionalEnv("BATCH_SIZE", "100"), "BATCH_SIZE", errors);
   const upstreamTimeoutMs = parsePositiveInt(optionalEnv("UPSTREAM_TIMEOUT_MS", "15000"), "UPSTREAM_TIMEOUT_MS", errors);
   const rpcTimeoutMs = parsePositiveInt(optionalEnv("RPC_TIMEOUT_MS", String(upstreamTimeoutMs)), "RPC_TIMEOUT_MS", errors);
+  const rpcMaxConcurrentRequests = parsePositiveInt(
+    optionalEnv("RPC_MAX_CONCURRENT_REQUESTS", "4"),
+    "RPC_MAX_CONCURRENT_REQUESTS",
+    errors,
+  );
   if (batchSize > 100) {
     logger.warn("config_batch_size_clamped", {
       batchSize,
@@ -316,6 +327,16 @@ export function loadConfig(): BotConfig {
   );
   const webhookFailureWindowMs = webhookFailureWindowSeconds * 1000;
   const webhookTimeoutMs = parsePositiveInt(optionalEnv("WEBHOOK_TIMEOUT_MS", "10000"), "WEBHOOK_TIMEOUT_MS", errors);
+  const webhookMaxRetries = parsePositiveInt(
+    optionalEnv("WEBHOOK_MAX_RETRIES", "3"),
+    "WEBHOOK_MAX_RETRIES",
+    errors,
+  );
+  const webhookRetryBaseDelayMs = parsePositiveInt(
+    optionalEnv("WEBHOOK_RETRY_BASE_DELAY_MS", "1000"),
+    "WEBHOOK_RETRY_BASE_DELAY_MS",
+    errors,
+  );
   const logLevel = parseLogLevel(optionalEnv("LOG_LEVEL", "info"));
 
   // Signed-command secret: optional, but strongly recommended in production.
@@ -358,6 +379,7 @@ export function loadConfig(): BotConfig {
     batchSize: Math.min(batchSize, 100),
     upstreamTimeoutMs,
     rpcTimeoutMs,
+    rpcMaxConcurrentRequests,
     settleBatchSize,
     dryRun,
     autoSettleEnabled,
@@ -384,6 +406,8 @@ export function loadConfig(): BotConfig {
     webhookFailureThreshold,
     webhookFailureWindowMs,
     webhookTimeoutMs,
+    webhookMaxRetries,
+    webhookRetryBaseDelayMs,
     logLevel,
     healthCheckEnabled,
     healthCheckPort,

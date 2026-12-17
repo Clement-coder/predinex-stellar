@@ -1,4 +1,5 @@
 import { logger } from '../lib/logger.js';
+import { normalizeAssetIdentifier, normalizeAssetPair } from '../lib/asset.js';
 
 export interface FeedFreshnessRecord {
   feed: string;
@@ -17,7 +18,10 @@ const DEFAULT_THRESHOLD_SECONDS = 900;
 function normalizeFeed(feed: string): string {
   const value = feed.trim();
   if (!value || value.length > 128) throw new TypeError('feed must be a non-empty string of at most 128 characters');
-  return /^\d+$/.test(value) ? `pool:${value}` : value;
+  if (/^\d+$/.test(value)) return `pool:${value}`;
+  if (/^pair:/i.test(value)) return `pair:${normalizeAssetPair(value.slice(5))}`;
+  if (/^asset:/i.test(value)) return `asset:${normalizeAssetIdentifier(value.slice(6))}`;
+  return value;
 }
 
 function positiveInt(value: string | undefined, fallback: number): number {

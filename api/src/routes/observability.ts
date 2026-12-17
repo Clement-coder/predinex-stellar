@@ -9,15 +9,21 @@ import {
   defaultOracleFreshnessMonitor,
   type OracleFreshnessMonitor,
 } from '../services/oracle-freshness.js';
+import {
+  defaultOracleMetadataCache,
+  type OracleMetadataCache,
+} from '../services/oracle-metadata.js';
 
 export interface ObservabilityServices {
   indexerLag: IndexerLagMonitor;
   oracleFreshness: OracleFreshnessMonitor;
+  oracleMetadata?: OracleMetadataCache;
 }
 
 const defaults: ObservabilityServices = {
   indexerLag: defaultIndexerLagMonitor,
   oracleFreshness: defaultOracleFreshnessMonitor,
+  oracleMetadata: defaultOracleMetadataCache,
 };
 
 export function createObservabilityRouter(services: ObservabilityServices = defaults): Router {
@@ -65,6 +71,39 @@ export function createObservabilityRouter(services: ObservabilityServices = defa
         error: {
           code: 'VALIDATION_ERROR',
           message: error instanceof Error ? error.message : 'Invalid feed update',
+        },
+        timestamp: new Date().toISOString(),
+      });
+    }
+  });
+
+  const oracleMetadata = services.oracleMetadata ?? defaultOracleMetadataCache;
+
+  router.get('/oracle-metadata/:feed', async (req: Request, res: Response) => {
+    try {
+      const feed = req.params.feed;
+      const cachedHit = oracleMetadata.peek(feed) !== null;
+      const data = await oracleMetadata.get(feed);
+      if (!data) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'NOT_FOUND', message: `Metadata for feed ${feed} not found` },
+          timestamp: new Date().toISOString(),
+        });
+        return;
+      }
+      res.json({
+        success: true,
+        data,
+        cached: cachedHit,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: error instanceof Error ? error.message : 'Invalid feed identifier',
         },
         timestamp: new Date().toISOString(),
       });

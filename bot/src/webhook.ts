@@ -28,7 +28,7 @@ import { appendFileSync, mkdirSync } from "fs";
 import { dirname } from "path";
 import type { BotConfig } from "./config.js";
 import type { SettlementAttempt, SettlementCycleContext } from "./types.js";
-import { logger } from "./logger.js";
+import { logger, serializeError } from "./logger.js";
 import { withRetry } from "./retry.js";
 import { withUpstreamTimeout } from "./upstream.js";
 import { injectWorkerTraceHeaders, withWorkerSpan } from "./tracing.js";
@@ -121,8 +121,11 @@ function persistDeadLetter(
       cycleNumber: payload.cycleNumber,
     });
   } catch (writeErr) {
+    // Never log the payload or secret; only the sanitized error.
     logger.error("Failed to write webhook dead-letter entry", {
-      error: String(writeErr),
+      ...serializeError(writeErr),
+      path: DEAD_LETTER_PATH,
+      consumerName: "dead-letter",
     });
   }
 }
@@ -236,20 +239,21 @@ export async function notify(
       },
     );
   } catch (err) {
-    lastError = String(err);
+    const safe = serializeError(err);
+    lastError = String(safe.error ?? "unknown error");
     totalFailures++;
 
     logger.error("Webhook delivery failed permanently after retries", {
-      url: webhookUrl,
       consumerName,
       eventType: payload.event,
       attempts: WEBHOOK_MAX_RETRIES + 1,
-      error: lastError,
+      ...safe,
       totalFailures,
       cycleNumber: payload.cycleNumber,
     });
     failureMonitor.recordFailure(consumerName, payload.event);
 
+    // Dead-letter keeps the payload locally for operator replay; secrets are not logged.
     persistDeadLetter(webhookUrl, payload, lastError);
   }
     },

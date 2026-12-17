@@ -30,6 +30,8 @@ import type { BotConfig } from "./config.js";
 import type { SettlementAttempt } from "./types.js";
 import { logger } from "./logger.js";
 import { withRetry } from "./retry.js";
+import { withWorkerSpan } from "./tracing.js";
+import { withUpstreamTimeout } from "./upstream.js";
 
 /** Base transaction fee in stroops */
 const BASE_FEE = "1000";
@@ -120,7 +122,7 @@ async function submitTransaction(
   signal?: AbortSignal,
 ): Promise<{ hash: string; returnValue: unknown }> {
   assembledTx.sign(keypair);
-  const submission = await server.sendTransaction(assembledTx);
+  const submission = await withUpstreamTimeout(server.sendTransaction(assembledTx), "stellar-rpc", config.rpcTimeoutMs ?? config.upstreamTimeoutMs ?? 15_000);
 
   if (submission.status === "ERROR") {
     throw new Error(
@@ -139,7 +141,7 @@ async function submitTransaction(
     if (signal?.aborted) {
       throw new Error("Transaction polling aborted");
     }
-    const txResult = await server.getTransaction(hash);
+    const txResult = await withUpstreamTimeout(server.getTransaction(hash), "stellar-rpc", config.rpcTimeoutMs ?? config.upstreamTimeoutMs ?? 15_000);
 
     if (txResult.status === rpc.Api.GetTransactionStatus.SUCCESS) {
       return { hash, returnValue: txResult.returnValue };
@@ -171,7 +173,7 @@ async function submitSettleBatch(
   validateSettlementOutcomes(candidates);
 
   const callerAddress = keypair.publicKey();
-  const sourceAccount = await server.getAccount(callerAddress);
+  const sourceAccount = await withUpstreamTimeout(server.getAccount(callerAddress), "stellar-rpc", config.rpcTimeoutMs ?? config.upstreamTimeoutMs ?? 15_000);
   const contract = new Contract(contractId);
 
   // Build the pools Vec<PoolSettleRequest> as ScVal
@@ -198,7 +200,7 @@ async function submitSettleBatch(
     .build();
 
   // Simulate to get resource estimate and check for errors
-  const simulation = await server.simulateTransaction(tx);
+  const simulation = await withUpstreamTimeout(server.simulateTransaction(tx), "stellar-rpc", config.rpcTimeoutMs ?? config.upstreamTimeoutMs ?? 15_000);
   if (rpc.Api.isSimulationError(simulation)) {
     throw new Error(`Simulation failed: ${simulation.error}`);
   }
@@ -310,23 +312,26 @@ export class Executor {
   private async settleBatch(
     batch: SettleCandidate[],
   ): Promise<SettlementAttempt[]> {
-    const startMs = Date.now();
+    return withWorkerSpan(
+      "contract.settle_pools",
+      async () => {
+        const startMs = Date.now();
 
-    if (this.config.dryRun) {
-      // Dry runs must apply exactly the same input validation as live submits.
-      validateSettlementOutcomes(batch);
-      logger.info("[DRY-RUN] Would settle pools (no transaction submitted)", {
-        poolIds: batch.map((c) => c.poolId),
-      });
-      return batch.map((c) => ({
-        poolId: c.poolId,
-        winningOutcome: c.winningOutcome,
-        dryRun: true,
-        success: true,
-        attemptCount: 0,
-        durationMs: Date.now() - startMs,
-      }));
-    }
+        if (this.config.dryRun) {
+          // Dry runs must apply exactly the same input validation as live submits.
+          validateSettlementOutcomes(batch);
+          logger.info("[DRY-RUN] Would settle pools (no transaction submitted)", {
+            poolIds: batch.map((c) => c.poolId),
+          });
+          return batch.map((c) => ({
+            poolId: c.poolId,
+            winningOutcome: c.winningOutcome,
+            dryRun: true,
+            success: true,
+            attemptCount: 0,
+            durationMs: Date.now() - startMs,
+          }));
+        }
 
     let txHash: string | undefined;
     let attemptCount = 0;
@@ -410,5 +415,8 @@ export class Executor {
         durationMs: Date.now() - startMs,
       }));
     }
+      },
+      { attributes: { "batch.size": batch.length } },
+    );
   }
 }

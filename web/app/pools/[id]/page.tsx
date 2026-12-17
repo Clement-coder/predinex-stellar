@@ -11,7 +11,8 @@ import type { PoolExtendedMetadata } from "../../lib/soroban-read-api";
 import Navbar from '@/components/Navbar';
 import CountdownTimer from '@/components/CountdownTimer';
 import { secondsUntil } from "../../lib/countdown-utils";
-import { stroopsToUnits, TOKEN_SYMBOL } from "../../lib/formatting";
+import { formatPayout, formatTokenUnits, stroopsToUnits } from "../../lib/formatting";
+import OddsChart from '@/components/OddsChart';
 import ClaimWinningsButton from "../../../components/ClaimWinningsButton";
 import PoolExportButton from "../../../components/PoolExportButton";
 import { AlertCircle, RefreshCw, Users, TrendingUp, Clock, Wallet, ExternalLink, Printer } from "lucide-react";
@@ -116,6 +117,22 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
         fetchUserBet();
     }, [fetchUserBet]);
 
+    // #1538 — manual retry for the failed-to-load state below, so a transient
+    // RPC hiccup does not leave the user stuck on an error screen.
+    const handleRetry = useCallback(async () => {
+        setIsLoading(true);
+        setError(null);
+        try {
+            await fetchPool();
+        } catch (e) {
+            if (mountedRef.current) {
+                setError(e instanceof Error ? e.message : 'Failed to load pool');
+            }
+        } finally {
+            if (mountedRef.current) setIsLoading(false);
+        }
+    }, [fetchPool]);
+
 
     // Auto-refresh every 10 seconds and announce updates to screen readers.
     useEffect(() => {
@@ -139,20 +156,35 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
     if (isLoading) return <LoadingSkeleton />;
 
     // Error state (no pool data).
+    // #1538 — a fetch failure is not proof that the pool does not exist, so it
+    // must not claim "Pool Not Found"; that drives users away from a market
+    // that is still live. The true not-found branch (below) keeps that copy.
     if (error && !pool) {
         return (
             <main className="min-h-screen bg-background text-foreground">
                 <Navbar />
                 <div className="pt-32 flex flex-col items-center justify-center min-h-[50vh] px-4">
                     <AlertCircle className="w-12 h-12 text-red-500 mb-4" />
-                    <h2 className="text-xl font-semibold text-red-500 mb-2">Pool Not Found</h2>
+                    <h2 className="text-xl font-semibold text-red-500 mb-2">Couldn&apos;t load this pool</h2>
                     <p className="text-muted-foreground text-center max-w-md mb-6">{error}</p>
-                    <Link
-                        href="/markets"
-                        className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90"
-                    >
-                        Back to Markets
-                    </Link>
+                    <div className="flex flex-wrap items-center justify-center gap-3">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                void handleRetry();
+                            }}
+                            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
+                        >
+                            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                            Retry
+                        </button>
+                        <Link
+                            href="/markets"
+                            className="px-4 py-2 border border-border rounded-lg hover:bg-muted/50 transition-colors"
+                        >
+                            Back to Markets
+                        </Link>
+                    </div>
                 </div>
             </main>
         );
@@ -181,8 +213,8 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
     }
 
     const totalVolume = pool.totalA + pool.totalB;
-    const oddsA = totalVolume > 0 ? ((pool.totalA / totalVolume) * 100).toFixed(1) : '50.0';
-    const oddsB = totalVolume > 0 ? ((pool.totalB / totalVolume) * 100).toFixed(1) : '50.0';
+    const oddsAValue = totalVolume > 0 ? (pool.totalA / totalVolume) * 100 : 50;
+    const oddsBValue = totalVolume > 0 ? (pool.totalB / totalVolume) * 100 : 50;
 
     const userHasPosition = userBet && (userBet.amountA > 0 || userBet.amountB > 0);
     const userWonBet = pool.settled && userBet &&
@@ -201,9 +233,11 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                         Updates every 10s &middot; Pool #{poolId}
                     </div>
 
-                    {/* Live region for price/volume updates - announces on query, not every tick */}
-                    <div role="status" aria-live="polite" aria-atomic="true" className="hidden">
-                        <span className="sr-only">Live pool update</span>
+                    {/* Live region for price/volume updates - announces on query, not every tick.
+                        #1538 — `hidden` (display:none) removes an element from the accessibility
+                        tree, so the announcement never reached screen readers. */}
+                    <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                        <span>Live pool update</span>
                         <span id="live-pool-update" />
                     </div>
 
@@ -242,7 +276,7 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                         <div className="bg-muted/50 p-4 rounded-lg text-center">
                             <TrendingUp className="w-5 h-5 mx-auto mb-2 text-primary" />
                             <p className="text-sm text-muted-foreground">Total Volume</p>
-                            <p className="font-bold">{stroopsToUnits(totalVolume).toLocaleString()} {TOKEN_SYMBOL}</p>
+                            <p className="font-bold">{formatTokenUnits(stroopsToUnits(totalVolume))}</p>
                         </div>
                         <div className="bg-muted/50 p-4 rounded-lg text-center">
                             <Users className="w-5 h-5 mx-auto mb-2 text-accent" />
@@ -258,29 +292,20 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                                 className="font-bold justify-center"
                                 secondsRemaining={secondsUntil(pool.expiry)}
                                 settled={pool.settled}
+                                announce
                             />
                         </div>
                     </div>
 
                     {/* Odds display — only meaningful while the pool is active */}
                     {pool.status === 'active' && !pool.settled && (
-                    <div className="mb-8">
-                        <p className="text-sm text-muted-foreground mb-2">Current Odds</p>
-                        <div className="flex h-4 rounded-full overflow-hidden">
-                            <div
-                                className="bg-green-500 transition-all"
-                                style={{ width: `${oddsA}%` }}
-                            />
-                            <div
-                                className="bg-red-500 transition-all"
-                                style={{ width: `${oddsB}%` }}
-                            />
-                        </div>
-                        <div className="flex justify-between mt-2 text-sm">
-                            <span className="text-green-400">{pool.outcomeA}: {oddsA}%</span>
-                            <span className="text-red-400">{pool.outcomeB}: {oddsB}%</span>
-                        </div>
-                    </div>
+                    <OddsChart
+                        title="Current Odds"
+                        outcomeA={pool.outcomeA}
+                        outcomeB={pool.outcomeB}
+                        oddsA={oddsAValue}
+                        oddsB={oddsBValue}
+                    />
                     )}
 
                     {/* Pool Details */}
@@ -300,11 +325,11 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                             </div>
                             <div>
                                 <span className="text-muted-foreground">Total A Bets</span>
-                                <p className="font-medium">{stroopsToUnits(pool.totalA).toLocaleString()} {TOKEN_SYMBOL}</p>
+                                <p className="font-medium">{formatTokenUnits(stroopsToUnits(pool.totalA))}</p>
                             </div>
                             <div>
                                 <span className="text-muted-foreground">Total B Bets</span>
-                                <p className="font-medium">{stroopsToUnits(pool.totalB).toLocaleString()} {TOKEN_SYMBOL}</p>
+                                <p className="font-medium">{formatTokenUnits(stroopsToUnits(pool.totalB))}</p>
                             </div>
                             <div>
                                 <span className="text-muted-foreground">Participants</span>
@@ -376,16 +401,16 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                             <div className="grid grid-cols-2 gap-4">
                                 <div className={`p-3 rounded-lg ${userBet!.amountA > 0 ? 'bg-green-500/10 border border-green-500/20' : 'bg-muted/50'}`}>
                                     <p className="text-sm text-muted-foreground">{pool.outcomeA}</p>
-                                    <p className="text-xl font-bold">{stroopsToUnits(userBet!.amountA).toFixed(2)} {TOKEN_SYMBOL}</p>
+                                    <p className="text-xl font-bold">{formatPayout(stroopsToUnits(userBet!.amountA))}</p>
                                 </div>
                                 <div className={`p-3 rounded-lg ${userBet!.amountB > 0 ? 'bg-red-500/10 border border-red-500/20' : 'bg-muted/50'}`}>
                                     <p className="text-sm text-muted-foreground">{pool.outcomeB}</p>
-                                    <p className="text-xl font-bold">{stroopsToUnits(userBet!.amountB).toFixed(2)} {TOKEN_SYMBOL}</p>
+                                    <p className="text-xl font-bold">{formatPayout(stroopsToUnits(userBet!.amountB))}</p>
                                 </div>
                             </div>
                             <div className="mt-3 pt-3 border-t border-primary/20 flex justify-between items-center">
                                 <span className="text-sm text-muted-foreground">Total Staked</span>
-                                <span className="font-bold">{stroopsToUnits(userBet!.amountA + userBet!.amountB).toFixed(2)} {TOKEN_SYMBOL}</span>
+                                <span className="font-bold">{formatPayout(stroopsToUnits(userBet!.amountA + userBet!.amountB))}</span>
                             </div>
                             {pool.settled && userWonBet && (
                                 <div className="mt-2 text-sm text-green-400">

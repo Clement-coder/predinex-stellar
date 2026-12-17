@@ -7,7 +7,21 @@
 > **Source:** `contracts/predinex/src/lib.rs`
 
 Complete reference for every public entrypoint in `PredinexContract`.  
-Sections: [Pool Management](#pool-management) · [Betting](#betting) · [Settlement](#settlement) · [Claims](#claims) · [Pool Templates](#pool-templates) · [Admin](#admin) · [Queries](#queries)
+Sections: [HTTP API Versioning Policy](#http-api-versioning-policy) · [Pool Management](#pool-management) · [Betting](#betting) · [Settlement](#settlement) · [Claims](#claims) · [Pool Templates](#pool-templates) · [Admin](#admin) · [Queries](#queries)
+
+> **Market lifecycle:** every state a market can be in, the transitions between them, the roles that may trigger them, and the on-chain/off-chain split are documented in [MARKET_LIFECYCLE.md](MARKET_LIFECYCLE.md).
+
+---
+
+## HTTP API Versioning Policy
+
+The Predinex HTTP API (`api/`) enforces an explicit versioning contract:
+
+- **Version Resolution:** Clients may specify the API version via URI prefix (`/api/v1/<resource>`) or request header (`X-API-Version: v1` / `Accept-Version: v1`). Unprefixed `/api/<resource>` routes default to the current stable version (`v1`).
+- **Response Headers:** Every API response includes `X-API-Version: v1`. Unsupported versions return `400 UNSUPPORTED_API_VERSION`.
+- **Support Window & Deprecation:** Breaking changes require a new major version (`v2`, etc.) and a minimum **90-day support window** before an older version or endpoint is removed.
+- **Deprecation & Sunset Headers:** Deprecated endpoints (such as `POST /api/simulation/position-health`) emit standard RFC 8594 `Deprecation` (`@<epoch-timestamp>` or `true`), RFC 8594 / RFC 7231 `Sunset` (HTTP-date), and `Link: <successor>; rel="successor-version"` headers.
+- **OpenAPI Linting:** Every endpoint in `api/src/config/swagger.ts` must declare `x-api-version` (validated by `findEndpointsMissingVersion` in `api/src/middleware/versioning.ts`).
 
 ---
 
@@ -676,7 +690,22 @@ pub fn claim_lp_rewards(env: Env, user: Address) -> Result<i128, ContractError>
 pub fn set_protocol_fee(env: Env, caller: Address, fee_bps: u32) -> Result<(), ContractError>
 ```
 
-**Auth:** treasury recipient. Range: 0–1 000 bps.
+**Auth:** treasury recipient. Range: 0–`get_max_protocol_fee_bps()`.
+
+Configure the upper bound with `set_max_protocol_fee_bps(caller, cap_bps)`;
+the admin or treasury recipient may set it up to the 1,000 bps hard ceiling.
+The current flat fee and every volume-tier fee must fit under a proposed cap.
+Successful cap changes emit `protocol_fee_cap_set`. Over-cap fee updates
+revert with `FeeOutOfBounds`; reverted Soroban transactions do not preserve
+events, so the contract error is the rejection signal.
+
+```rust
+pub fn set_max_protocol_fee_bps(
+    env: Env,
+    caller: Address,
+    cap_bps: u32,
+) -> Result<(), ContractError>
+```
 
 ---
 
@@ -718,6 +747,21 @@ pub fn set_pool_bet_limits(
 ```
 
 **Auth:** pool creator or treasury recipient. `max_bet = 0` means no maximum.
+
+---
+
+### `set_pool_position_cap`
+
+```rust
+pub fn set_pool_position_cap(
+    env: Env,
+    caller: Address,
+    pool_id: u32,
+    max_position: i128,
+) -> Result<(), ContractError>
+```
+
+**Auth:** treasury recipient. Sets the maximum outstanding exposure one account may hold in a pool, in raw base-token units. `0` disables the cap; negative values are rejected with `InvalidBetAmount`.
 
 ---
 
@@ -789,6 +833,7 @@ pub fn set_token_exchange_rate(env: Env, caller: Address, token: Address, rate: 
 | `get_withdrawable_treasury` | `() → i128` | Withdrawable treasury (after rate-limit cap) |
 | `get_config` | `() → Result<ContractConfig, ContractError>` | Full contract configuration |
 | `get_protocol_fee` | `() → u32` | Current fee in basis points |
+| `get_max_protocol_fee_bps` | `() → u32` | Configured maximum settlement fee in basis points |
 | `get_creation_fee` | `() → i128` | Current pool creation fee |
 | `is_creation_fee_exempt` | `(account: Address) → bool` | Whether an account is fee-exempt |
 | `get_delegated_settler` | `(pool_id: u32) → Option<Address>` | Delegated settler for a pool |
@@ -1380,6 +1425,17 @@ pub fn get_pool_bet_limits(env: Env, pool_id: u32) -> Option<PoolBetLimits>
 
 ---
 
+### `get_pool_position_cap`
+
+```rust
+pub fn get_pool_position_cap(env: Env, pool_id: u32) -> i128
+```
+
+**Auth:** none
+**Description:** Returns the per-market position cap in raw base-token units, or `0` when no cap is configured.
+
+---
+
 ### `get_pool_count`
 
 ```rust
@@ -1852,4 +1908,3 @@ pub fn get_cross_chain_dispute_window(env: Env) -> u64
 **Description:** TBD
 
 ---
-

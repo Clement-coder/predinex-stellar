@@ -8,6 +8,12 @@ This runbook covers deployment, monitoring, incident response, and emergency pro
 
 For full deployment instructions, including testnet and mainnet, please refer to the [Deployment Guide](deployment.md).
 
+### Graceful Service Shutdown & Smoke Check
+For verifying clean worker exit on SIGTERM, connection draining, and audit logging during deployments, see [`docs/GRACEFUL_SHUTDOWN.md`](./GRACEFUL_SHUTDOWN.md).
+```bash
+python3 scripts/check-graceful-shutdown.py --command "node dist/server.js" --port 3001
+```
+
 ## Part 2: Monitoring Runbook
 
 ### Key Metrics to Track
@@ -37,6 +43,7 @@ For full deployment instructions, including testnet and mainnet, please refer to
 | Metric | Description | Alert When |
 |--------|-------------|-----------|
 | Protocol fee collected | Running total of treasury fees | Drops >50% month-over-month |
+| Fee accumulator growth | Growth of cumulative `treasury_credited` over 15 minutes | `delta > max(25% of baseline, 100 XLM)`; see [Fee Accumulator Growth Monitoring](./FEE_ACCUMULATOR_MONITORING.md) |
 | Participant count | Avg bettors per pool | <2 (no market) |
 | Win/loss distribution | Pool outcome probabilities | Skewed >90/10 |
 | Rate limit triggers | Wallets hitting rate limit | >5% of active users |
@@ -47,7 +54,8 @@ For full deployment instructions, including testnet and mainnet, please refer to
 | Metric | Description | Alert When |
 |--------|-------------|-----------|
 | RPC latency | Time to get_pool response | >2s |
-| Event indexing lag | Time behind latest ledger | >5 minutes |
+| Event indexing lag | `predinex_indexer_lag_ledgers` behind the chain head | >60 ledgers (~5 minutes) |
+| Oracle feed age | `predinex_oracle_feed_age_seconds` per feed | >900 seconds |
 | Storage size | Ledger entry count | >100,000 entries |
 | TTL extensions | Per-day maintenance transactions | >1000 txns/day |
 | Gas costs | Avg stroops per transaction | >2x historical average |
@@ -78,12 +86,15 @@ For full deployment instructions, including testnet and mainnet, please refer to
      annotations:
        summary: "Create pool failure rate >2%"
    
-   - alert: LargeVolumeSpike
-     expr: increase(place_bet_volume[1h]) > 2 * avg_over_time(place_bet_volume[7d])
-     for: 15m
-     labels:
-       severity: warning
-   ```
+    - alert: LargeVolumeSpike
+      expr: increase(place_bet_volume[1h]) > 2 * avg_over_time(place_bet_volume[7d])
+      for: 15m
+      labels:
+        severity: warning
+    ```
+
+    Scrape `GET /api/observability/metrics` with an admin `x-api-key` header for the indexer lag and oracle freshness gauges. See [Indexer Lag Monitoring](./INDEXER_LAG_MONITORING.md) and [Oracle Feed Freshness Monitoring](./ORACLE_FRESHNESS_MONITORING.md) for thresholds, alert metadata, and response steps.
+
 
 #### Event Indexing Queries
 
@@ -231,10 +242,10 @@ soroban-rpc-client health-check
 
 **For financial threats:**
 ```bash
-# Freeze entire contract
+# Pause entire contract (admin or treasury recipient only; see PAUSED_CONTRACT_RUNBOOK.md)
 stellar contract invoke --id $CONTRACT_ID \
-  --source freeze_admin --network mainnet \
-  -- set_paused --paused true
+  --source admin --network mainnet \
+  -- set_paused --caller $ADMIN --paused true
 
 # Freeze specific pool
 stellar contract invoke --id $CONTRACT_ID \
@@ -473,6 +484,16 @@ spec:
 
 ### Data Recovery
 
+#### Automated Backup Restore Drill (CI & Local)
+For automated verification of backup fixtures, schema integrity, and representative rows, see [`docs/BACKUP_RESTORE_DRILL.md`](./BACKUP_RESTORE_DRILL.md).
+```bash
+# Validate fixture locally without database:
+bash scripts/drill-backup-restore.sh --lint-only
+
+# Run full restore against a throwaway/scratch database:
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/predinex_drill bash scripts/drill-backup-restore.sh
+```
+
 #### Recover from Database Backup
 
 ```bash
@@ -620,23 +641,25 @@ If mainnet admin key is lost/compromised:
 **When to use:** Any critical issue requiring immediate user action halt
 
 ```bash
-# Pause contract (no bets, no claims, no new pools)
+# Pause contract (no bets, claims, refunds or settlements)
+# Caller must be the admin or treasury recipient — the freeze admin is rejected.
 stellar contract invoke --id $CONTRACT_ID \
-  --source freeze_admin --network mainnet \
-  -- set_paused --paused true
+  --source admin --network mainnet \
+  -- set_paused --caller $ADMIN --paused true
 
 # Resume contract
 stellar contract invoke --id $CONTRACT_ID \
-  --source freeze_admin --network mainnet \
-  -- set_paused --paused false
+  --source admin --network mainnet \
+  -- set_paused --caller $ADMIN --paused false
 ```
 
 **Effects:**
-- ✅ No new pools can be created
 - ✅ No new bets can be placed
-- ✅ No claims processed
-- ❌ Existing pools cannot be modified
-- ❌ Settled pools cannot be claimed
+- ✅ No claims, refunds or settlements processed
+- ⚠️ Pool creation is **not** blocked
+- ⚠️ Treasury withdrawals, admin/fee setters, disputes and `finalize_resolution` still work
+
+See [`PAUSED_CONTRACT_RUNBOOK.md`](./PAUSED_CONTRACT_RUNBOOK.md) for the full caller-impact table, unpause checklist and post-incident checks.
 
 **Recovery:** Deploy fixed contract or `set_paused(false)`
 

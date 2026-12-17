@@ -4,7 +4,7 @@ This document describes all events emitted by the Predinex Soroban smart contrac
 
 ## Overview
 
-The contract emits **47 typed events** across multiple categories. All events follow a structured schema:
+The contract emits **48 typed events** across multiple categories. All events follow a structured schema:
 
 - **Topic Position 0:** Event name (Symbol)
 - **Topic Position 1:** Schema version marker (Symbol = `"v1"`) — *except 4 legacy events*
@@ -206,6 +206,28 @@ Emitted when a scheduled claim is executed.
 
 ## Pool State Management Events
 
+### market_lifecycle
+
+Emitted whenever a market's persisted lifecycle status changes, including
+creation, scheduled activation/cancellation, settlement/finalization, freeze,
+dispute, unfreeze, void, cancellation, expiry-refund transitions, and cooling
+state changes. This supplements the existing action-specific events; legacy
+events remain available for existing consumers.
+
+- **Topics:** (Symbol("market_lifecycle"), Symbol("v1"), pool_id: u32, action: Symbol)
+- **Data:** MarketLifecycleEvent
+  - action: Symbol — Stable transition identifier such as created, settled,
+    disputed, frozen, or unfrozen
+  - previous_status: Option<PoolStatus> — Prior status; None for creation
+  - current_status: PoolStatus — State persisted by the transaction
+  - actor: Option<Address> — Authenticated actor when attributable; None for
+    permissionless/internal transitions
+  - timestamp: u64 — Ledger timestamp when the transition was persisted
+- **Indexer Use:** Reconstruct state from one event family and index by pool and action.
+
+The event uses the existing v1 schema marker and changes none of the existing
+event topics or payloads. Integrators may migrate incrementally.
+
 ### void_pool
 Emitted when a pool is marked as voided (allowing full refunds).
 
@@ -220,6 +242,16 @@ Emitted when a pool is frozen by freeze admin.
 - **Data:** `caller: Address`
 - **Indexer Use:** Lock pool state, display frozen status
 
+### MarketPaused
+Emitted when a market/pool is paused via `freeze_pool` or `pause_market`.
+
+- **Topics:** `(Symbol("MarketPaused"), event_version(), market_id: u32)`
+- **Data:** `MarketPausedEvent { market_id: u32, actor: Address, timestamp: u64 }`
+  - `market_id: u32` — Identifier of the paused market/pool
+  - `actor: Address` — Freeze admin who triggered the pause
+  - `timestamp: u64` — Ledger timestamp when the market was paused
+- **Indexer Use:** Track market pauses, notify subscribers, update UI status badges in real time
+
 ### pool_disputed
 Emitted when a settled pool is disputed.
 
@@ -233,6 +265,16 @@ Emitted when a frozen or disputed pool returns to `Open`.
 - **Topics:** `(Symbol("pool_unfrozen"), event_version(), pool_id: u32)`
 - **Data:** `PoolUnfrozenEvent { actor: Address, trigger: UnfreezeTrigger, had_cooling_deadline: bool }`
 - **Indexer Use:** Update pool state, resume claims
+
+### MarketUnpaused
+Emitted when a market/pool is resumed/unpaused via `unfreeze_pool` or `unpause_market`.
+
+- **Topics:** `(Symbol("MarketUnpaused"), event_version(), market_id: u32)`
+- **Data:** `MarketUnpausedEvent { market_id: u32, actor: Address, timestamp: u64 }`
+  - `market_id: u32` — Identifier of the resumed market/pool
+  - `actor: Address` — Freeze admin who unpaused the market
+  - `timestamp: u64` — Ledger timestamp when the market was resumed
+- **Indexer Use:** Track market unpauses, re-enable betting and claiming UI, notify indexers
 
 `pool_unfrozen` has two distinct causes, and the address alone cannot tell them
 apart — an indexer that attributes the thaw to `actor` as an administrator will
@@ -330,6 +372,17 @@ Emitted when protocol fee in basis points is updated.
 - **Data:** `(caller: Address, fee_bps: u32)`
   - `fee_bps: u32` — Fee in basis points (10000 = 100%)
 - **Indexer Use:** Update fee display, recalculate fees
+
+### protocol_fee_cap_set
+Emitted when the maximum settlement protocol fee is configured.
+
+- **Topics:** `(Symbol("protocol_fee_cap_set"), event_version())`
+- **Data:** `(caller: Address, old_cap_bps: u32, cap_bps: u32)`
+- **Indexer Use:** Track the active settlement-fee ceiling
+
+Over-cap fee changes revert with `FeeOutOfBounds`. Since failed Soroban
+transactions do not retain emitted events, indexers should use the transaction
+error for rejected updates; only successful cap changes emit this event.
 
 ### fee_tiers_updated
 Emitted when volume-based protocol fee tiers are configured.
@@ -501,4 +554,3 @@ Lower-volume operational events (batch daily):
   canonical `contract_paused` / `contract_unpaused` with `event_version()` via
   a single code path in `set_paused`. Off-chain indexers need only subscribe to
   `contract_paused` / `contract_unpaused`.
-

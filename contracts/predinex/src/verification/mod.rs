@@ -35,6 +35,7 @@
 
 #![cfg(test)]
 
+pub mod admin_authorization;
 pub mod cross_contract;
 pub mod fee_accounting;
 pub mod oracle_spec;

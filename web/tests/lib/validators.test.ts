@@ -14,7 +14,14 @@ import {
   MIN_POOL_DURATION_SECS,
   MAX_POOL_DURATION_SECS,
   MAX_OUTCOME_COUNT,
+  clampBetAmount,
 } from '../../app/lib/validators';
+import {
+  validateSlippage,
+  MIN_SLIPPAGE_PERCENT,
+  MAX_SLIPPAGE_PERCENT,
+  DEFAULT_SLIPPAGE_PERCENT,
+} from '../../lib/validators';
 
 describe('validateContractId', () => {
   it('accepts a valid contract identifier', () => {
@@ -285,4 +292,76 @@ describe('validateOutcomesList (issue #1001)', () => {
     const result = validateOutcomesList(['Yes', 'x']);
     expect(result.valid).toBe(false);
   });
+});
+
+describe('clampBetAmount', () => {
+  it('returns the requested amount when it is within every limit', () => {
+    expect(clampBetAmount(2, { minBet: 0.1, maxBet: 5, balance: 100 })).toBe(2);
+  });
+
+  it('raises an amount below the pool minimum up to the minimum', () => {
+    // A quick-select button picking 10% of a 20 XLM wallet on a pool with a
+    // 5 XLM minimum used to produce 2 XLM, which failed validation.
+    expect(clampBetAmount(2, { minBet: 5, maxBet: 50, balance: 20 })).toBe(5);
+  });
+
+  it('lowers an amount above the pool maximum down to the maximum', () => {
+    expect(clampBetAmount(20, { minBet: 0.1, maxBet: 5, balance: 100 })).toBe(5);
+  });
+
+  it('never exceeds the wallet balance', () => {
+    expect(clampBetAmount(50, { minBet: 0.1, maxBet: 100, balance: 12.5 })).toBe(12.5);
+  });
+
+  it('returns null when the balance is below the pool minimum', () => {
+    expect(clampBetAmount(1, { minBet: 5, maxBet: 50, balance: 2 })).toBeNull();
+  });
+
+  it('returns null for a non-positive or non-finite amount', () => {
+    expect(clampBetAmount(0, { minBet: 0.1, balance: 10 })).toBeNull();
+    expect(clampBetAmount(-3, { minBet: 0.1, balance: 10 })).toBeNull();
+    expect(clampBetAmount(Number.NaN, { minBet: 0.1, balance: 10 })).toBeNull();
+  });
+
+  it('treats missing limits as unbounded', () => {
+    expect(clampBetAmount(7.5, {})).toBe(7.5);
+  });
+
+  it('rounds down to two decimals so the amount never exceeds the cap', () => {
+    expect(clampBetAmount(1.239, { minBet: 0.1, maxBet: 1.1, balance: 100 })).toBe(1.1);
+    expect(clampBetAmount(0.129, { minBet: 0.1, balance: 100 })).toBe(0.12);
+  });
+});
+
+describe('validateSlippage (issue #1660)', () => {
+  it('exports the documented range and default', () => {
+    expect(MIN_SLIPPAGE_PERCENT).toBe(0.01);
+    expect(MAX_SLIPPAGE_PERCENT).toBe(5);
+    expect(DEFAULT_SLIPPAGE_PERCENT).toBe(0.5);
+  });
+
+  it.each([
+    ['', false, /required/i],
+    ['   ', false, /required/i],
+    [-1, false, /greater than 0/i],
+    [0, false, /greater than 0/i],
+    [0.005, false, /at least 0\.01%/i],
+    [0.01, true, undefined],
+    [0.5, true, undefined],
+    [5, true, undefined],
+    [5.01, false, /5% or less/i],
+    [Number.NaN, false, /must be a number/i],
+    [Number.POSITIVE_INFINITY, false, /must be a number/i],
+  ] as Array<[string | number, boolean, RegExp | undefined]>)(
+    'validates slippage %s',
+    (value, valid, errorMatch) => {
+      const result = validateSlippage(value);
+      expect(result.valid).toBe(valid);
+      if (errorMatch) {
+        expect(result.error).toMatch(errorMatch);
+      } else {
+        expect(result.error).toBeUndefined();
+      }
+    }
+  );
 });

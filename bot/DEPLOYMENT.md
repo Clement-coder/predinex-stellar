@@ -341,3 +341,12 @@ The bot wallet may have run out of XLM for transaction fees. Top up the account 
 
 **High sequence number errors**
 Ensure only one bot instance runs per wallet. Multiple instances racing with the same key will cause sequence number conflicts.
+
+## Market alert commands
+
+`src/alert-commands.ts` provides a transport-agnostic handler for per-user market alerts: `add <poolId> <above|below> <percent> [label]`, `list`, `remove <alertId>` and `help [command]`.
+
+- Identical alerts (same user, pool, condition and threshold) are rejected rather than stored twice.
+- Labels are trimmed, stripped of control characters and capped at 64 characters.
+- Stellar RPC outages while validating a pool return a "temporarily unavailable, nothing was saved" message instead of throwing.
+- Every command has help text via `help` or `help <command>`.

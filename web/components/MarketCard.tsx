@@ -10,6 +10,7 @@ import { usePoolComparison, POOL_COMPARISON_MAX } from '@/app/lib/hooks/usePoolC
 import CountdownTimer from '@/components/CountdownTimer';
 import SettlementStatusBadge from '@/components/SettlementStatusBadge';
 import { formatMarketDeadline } from '@/app/lib/formatting';
+import { sanitizeDisplayText } from '@/lib/sanitize';
 
 interface MarketCardProps {
   market: ProcessedMarket;
@@ -180,7 +181,7 @@ export default function MarketCard({ market }: MarketCardProps) {
             {market.title}
           </h3>
           <p className="text-sm text-muted-foreground mb-4 sm:mb-6 line-clamp-3">
-            {market.description}
+            {sanitizeDisplayText(market.description)}
           </p>
         </div>
 

@@ -23,6 +23,7 @@ import { use } from "react";
 import ShareButton from "../../../components/ShareButton";
 import { TruncatedAddress } from "../../../components/TruncatedAddress";
 import { usePoolFavorites } from "../../lib/hooks/usePoolFavorites";
+import { sanitizeDisplayText } from '@/lib/sanitize';
 import { useTransactionToast } from '@/lib/hooks/useTransactionToast';
 import { parsePoolId } from '@/app/lib/market-types';
 import DepthChart from '@/components/DepthChart';
@@ -436,7 +437,7 @@ export default function PoolDetails({ params }: { params: Promise<{ id: string }
                     </div>
 
                     <h1 className="text-2xl sm:text-3xl font-bold mb-3 break-words">{pool.title}</h1>
-                    <p className="text-muted-foreground mb-2">{pool.description}</p>
+                    <p className="text-muted-foreground mb-2">{sanitizeDisplayText(pool.description)}</p>
                     <p className="text-sm text-muted-foreground mb-8" data-testid="resolution-info">
                         {pool.settled
                             ? `Resolved: ${pool.winningOutcome === 0 ? pool.outcomeA : pool.outcomeB} won.`

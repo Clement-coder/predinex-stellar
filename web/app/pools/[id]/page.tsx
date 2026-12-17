@@ -17,6 +17,7 @@ import ClaimWinningsButton from "../../../components/ClaimWinningsButton";
 import PoolExportButton from "../../../components/PoolExportButton";
 import { AlertCircle, RefreshCw, Users, TrendingUp, Clock, Wallet, ExternalLink, Printer } from "lucide-react";
 import { TruncatedAddress } from "../../../components/TruncatedAddress";
+import { sanitizeDisplayText } from '@/lib/sanitize';
 
 function LoadingSkeleton() {
     return (
@@ -245,7 +246,7 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                     <div className="flex justify-between items-start mb-6">
                         <div>
                             <h1 className="text-3xl font-bold">{pool.title}</h1>
-                            <p className="text-muted-foreground mt-1">{pool.description}</p>
+                            <p className="text-muted-foreground mt-1">{sanitizeDisplayText(pool.description)}</p>
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
                             <span className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap ${

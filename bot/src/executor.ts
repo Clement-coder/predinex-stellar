@@ -61,6 +61,42 @@ function validateSettlementOutcomes(candidates: SettleCandidate[]): void {
   }
 }
 
+/**
+ * Collapse candidates that target the same pool into a single settlement job.
+ *
+ * The first occurrence wins. If a later entry for the same pool carries a
+ * different winning outcome the request is ambiguous, so the pool is rejected
+ * rather than guessing which outcome to submit.
+ */
+export function dedupeSettleCandidates(candidates: SettleCandidate[]): {
+  unique: SettleCandidate[];
+  duplicates: number[];
+  conflicting: number[];
+} {
+  const byPool = new Map<number, SettleCandidate>();
+  const duplicates = new Set<number>();
+  const conflicting = new Set<number>();
+
+  for (const c of candidates) {
+    const existing = byPool.get(c.poolId);
+    if (!existing) {
+      byPool.set(c.poolId, c);
+      continue;
+    }
+    duplicates.add(c.poolId);
+    if (existing.winningOutcome !== c.winningOutcome) {
+      conflicting.add(c.poolId);
+    }
+  }
+
+  const unique = [...byPool.values()].filter((c) => !conflicting.has(c.poolId));
+  return {
+    unique,
+    duplicates: [...duplicates],
+    conflicting: [...conflicting],
+  };
+}
+
 /** @internal Exported for unit tests only. */
 export function validateSettlementOutcomesForTest(
   candidates: SettleCandidate[],
@@ -266,6 +302,12 @@ export class Executor {
   private readonly keypair: Keypair;
   private readonly config: BotConfig;
   private signal?: AbortSignal;
+  /**
+   * Pools with a settlement job currently in progress. A pool is claimed
+   * before its batch is submitted and released once the batch finishes, so
+   * overlapping settleAll() calls cannot submit a second job for it.
+   */
+  private readonly inFlightPoolIds = new Set<number>();
 
   constructor(config: BotConfig) {
     this.server = new rpc.Server(config.rpcUrl, {
@@ -292,26 +334,78 @@ export class Executor {
 
     const results: SettlementAttempt[] = [];
 
+    // ── Duplicate job protection ───────────────────────────────────────────
+    const { unique, duplicates, conflicting } =
+      dedupeSettleCandidates(candidates);
+
+    if (duplicates.length > 0) {
+      logger.warn("Dropped duplicate settlement jobs", {
+        poolIds: duplicates,
+      });
+    }
+
+    for (const poolId of conflicting) {
+      const error = `DuplicateSettlementJob: pool ${poolId} was queued with conflicting winning outcomes`;
+      logger.error("Refusing to settle pool with conflicting jobs", {
+        poolId,
+        outcomes: candidates
+          .filter((c) => c.poolId === poolId)
+          .map((c) => c.winningOutcome),
+      });
+      results.push({
+        poolId,
+        winningOutcome: candidates.find((c) => c.poolId === poolId)!
+          .winningOutcome,
+        dryRun: this.config.dryRun,
+        success: false,
+        error,
+        attemptCount: 0,
+        durationMs: 0,
+      });
+    }
+
+    const claimed = unique.filter((c) => !this.inFlightPoolIds.has(c.poolId));
+    const alreadyInFlight = unique
+      .filter((c) => this.inFlightPoolIds.has(c.poolId))
+      .map((c) => c.poolId);
+
+    if (alreadyInFlight.length > 0) {
+      logger.warn("Skipping pools with a settlement job already in flight", {
+        poolIds: alreadyInFlight,
+      });
+    }
+
+    for (const c of claimed) this.inFlightPoolIds.add(c.poolId);
+
     const settleBatchSize = this.config.settleBatchSize;
 
-    for (let i = 0; i < candidates.length; i += settleBatchSize) {
-      if (this.signal?.aborted) {
-        logger.info("Settlement aborted, stopping batch processing");
-        break;
+    try {
+      for (let i = 0; i < claimed.length; i += settleBatchSize) {
+        if (this.signal?.aborted) {
+          logger.info("Settlement aborted, stopping batch processing");
+          break;
+        }
+        const batch = claimed.slice(i, i + settleBatchSize);
+
+        logger.info("Submitting settle_pools batch", {
+          batchSize: batch.length,
+          poolIds: batch.map((c) => c.poolId),
+          dryRun: this.config.dryRun,
+        });
+
+        const batchResults = await this.settleBatch(batch);
+        results.push(...batchResults);
       }
-      const batch = candidates.slice(i, i + settleBatchSize);
-
-      logger.info("Submitting settle_pools batch", {
-        batchSize: batch.length,
-        poolIds: batch.map((c) => c.poolId),
-        dryRun: this.config.dryRun,
-      });
-
-      const batchResults = await this.settleBatch(batch);
-      results.push(...batchResults);
+    } finally {
+      for (const c of claimed) this.inFlightPoolIds.delete(c.poolId);
     }
 
     return results;
+  }
+
+  /** @internal Exported for unit tests only. */
+  getInFlightPoolIdsForTest(): number[] {
+    return [...this.inFlightPoolIds];
   }
 
   /**

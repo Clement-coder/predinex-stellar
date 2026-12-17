@@ -91,6 +91,8 @@ Record these in the incident channel with timestamps:
 
 ## 3. Settlement stalled or incorrect
 
+For a detailed quarantine-and-drain procedure, see the [Stuck Settlement Queue Runbook](./STUCK_SETTLEMENT_QUEUE_RUNBOOK.md).
+
 1. Confirm expired pools and compare the bot's pending pool count with on-chain state.
 2. Check bot logs and `upstreamTimeouts` for RPC/oracle failures; do not blindly retry a submitted transaction.
 3. Verify the pool is still unsettled and the winning outcome is authoritative.

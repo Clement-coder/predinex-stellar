@@ -1,8 +1,8 @@
 ﻿/**
  * Health check HTTP server for orchestrator monitoring.
  *
- * Exposes five JSON endpoints over Node's built-in `http` module (no
- * framework dependency needed for these small routes):
+ * Exposes lightweight health and metrics endpoints over Node's built-in
+ * `http` module (no framework dependency needed):
  *
  *   GET /healthz         - liveness probe (canonical Kubernetes path, #1429).
  *                           Always 200 while the process is responding to
@@ -20,6 +20,9 @@
  *                           time, pending pool count, error count, and
  *                           poll-loop status.
  *
+ *   GET /metrics           - Prometheus text-format Soroban RPC counters
+ *                           and latency histogram.
+ *
  * The port is configurable via HEALTH_CHECK_PORT (default 3000). The whole
  * server can be disabled via HEALTH_CHECK_ENABLED=false.
  */
@@ -27,6 +30,7 @@
 import http from "node:http";
 import type { Poller } from "./poller.js";
 import { logger } from "./logger.js";
+import { renderRpcMetrics } from "./rpc-metrics.js";
 
 function sendJson(res: http.ServerResponse, statusCode: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -136,6 +140,16 @@ export class HealthServer {
         case "/health/metrics":
           sendJson(res, 200, this.poller.getMetrics());
           return;
+
+        case "/metrics": {
+          const payload = renderRpcMetrics();
+          res.writeHead(200, {
+            "content-type": "text/plain; version=0.0.4; charset=utf-8",
+            "content-length": Buffer.byteLength(payload),
+          });
+          res.end(payload);
+          return;
+        }
 
         default:
           sendJson(res, 404, { status: "not_found" });

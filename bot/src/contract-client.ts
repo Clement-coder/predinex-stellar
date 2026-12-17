@@ -20,8 +20,7 @@ import type { BotConfig } from "./config.js";
 import type { Pool, PoolStatus } from "./types.js";
 import { logger } from "./logger.js";
 import { withRetry } from "./retry.js";
-import { withWorkerSpan } from "./tracing.js";
-import { withUpstreamTimeout } from "./upstream.js";
+import { observeRpcCall } from "./rpc-metrics.js";
 
 /** Maximum ledger sequence validity window for simulation txns (5 min at ~5s/ledger) */
 const SIMULATE_TIMEOUT_SECS = 60;
@@ -40,53 +39,51 @@ async function simulateContractCall(
   args: xdr.ScVal[],
   config: BotConfig,
 ): Promise<unknown> {
-  const rpcTimeoutMs = config.rpcTimeoutMs ?? config.upstreamTimeoutMs ?? 15_000;
-  return withWorkerSpan(
-    `contract.call.${functionName}`,
-    () =>
-      withRetry(
-        async () => {
-          const sourceAccount = await withUpstreamTimeout(server.getAccount(sourcePublicKey), "stellar-rpc", rpcTimeoutMs);
+  return withRetry(
+    async () => {
+      const sourceAccount = await observeRpcCall("getAccount", () =>
+        server.getAccount(sourcePublicKey),
+      );
 
-          const contract = new Contract(contractId);
-          const tx = new TransactionBuilder(sourceAccount, {
-            fee: "100",
-            networkPassphrase,
-          })
-            .addOperation(contract.call(functionName, ...args))
-            .setTimeout(SIMULATE_TIMEOUT_SECS)
-            .build();
+      const contract = new Contract(contractId);
+      const tx = new TransactionBuilder(sourceAccount, {
+        fee: "100",
+        networkPassphrase,
+      })
+        .addOperation(contract.call(functionName, ...args))
+        .setTimeout(SIMULATE_TIMEOUT_SECS)
+        .build();
 
-          const result = await withUpstreamTimeout(server.simulateTransaction(tx), "stellar-rpc", rpcTimeoutMs);
+      const result = await observeRpcCall("simulateTransaction", () =>
+        server.simulateTransaction(tx),
+      );
 
-          if (rpc.Api.isSimulationError(result)) {
-            throw new Error(
-              `Simulation error for ${functionName}: ${result.error}`,
-            );
-          }
+      if (rpc.Api.isSimulationError(result)) {
+        throw new Error(
+          `Simulation error for ${functionName}: ${result.error}`,
+        );
+      }
 
-          if (!rpc.Api.isSimulationSuccess(result) || !result.result) {
-            throw new Error(
-              `Simulation returned no result for ${functionName}`,
-            );
-          }
+      if (!rpc.Api.isSimulationSuccess(result) || !result.result) {
+        throw new Error(
+          `Simulation returned no result for ${functionName}`,
+        );
+      }
 
-          return scValToNative(result.result.retval);
-        },
-        {
-          maxRetries: config.maxRetries,
-          baseDelayMs: config.retryBaseDelayMs,
-          label: `simulateContractCall [${functionName}]`,
-          shouldRetry: (err) => {
-            const msg = String(err);
-            return (
-              !msg.includes("Simulation error for") &&
-              !msg.includes("Simulation returned no result")
-            );
-          },
-        },
-      ),
-    { attributes: { "contract.function": functionName, "contract.id": contractId } },
+      return scValToNative(result.result.retval);
+    },
+    {
+      maxRetries: config.maxRetries,
+      baseDelayMs: config.retryBaseDelayMs,
+      label: `simulateContractCall [${functionName}]`,
+      shouldRetry: (err) => {
+        const msg = String(err);
+        return (
+          !msg.includes("Simulation error for") &&
+          !msg.includes("Simulation returned no result")
+        );
+      },
+    },
   );
 }
 
@@ -282,7 +279,9 @@ export class ContractClient {
     { healthy: true; latestLedger: number } | { healthy: false; error: string }
   > {
     try {
-      const health = await withUpstreamTimeout(this.server.getHealth(), "stellar-rpc", this.config.rpcTimeoutMs ?? this.config.upstreamTimeoutMs ?? 15_000);
+      const health = await observeRpcCall("getHealth", () =>
+        this.server.getHealth(),
+      );
       return { healthy: true, latestLedger: health.latestLedger };
     } catch (err) {
       return { healthy: false, error: String(err) };

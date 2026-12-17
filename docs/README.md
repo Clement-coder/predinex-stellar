@@ -1,8 +1,13 @@
 # Operations and documentation index
 
+- [HTTP API Error Code Reference](./API_ERROR_CODES.md) — shared and route-specific HTTP API error codes, response handling, and retry guidance.
+- [Maintenance Window Communication](./MAINTENANCE_COMMUNICATION.md) — announcement checklist and templates for planned maintenance, extensions, and completion.
+- [Contributor Setup Guide](../CONTRIBUTING.md) — prerequisites, local setup, checks, and pull request workflow.
 - [Production Incident Runbook](./INCIDENT_RUNBOOK.md) — severity, escalation, and copyable playbooks for common production incidents.
+- [Stuck Settlement Queue Runbook](./STUCK_SETTLEMENT_QUEUE_RUNBOOK.md) — detect, quarantine, and safely drain a backlog of expired pools waiting on settlement.
 - [Paused-Contract Runbook](./PAUSED_CONTRACT_RUNBOOK.md) — detection, caller impact, unpause authorization, and post-incident checks for a globally paused contract.
 - [Oracle Key Rotation](./ORACLE_ROTATION.md) — rotating the settlement signer and resolution-oracle credential, with rollback and verification.
+- [Key Custody Requirements](./KEY_CUSTODY_REQUIREMENTS.md) — custody, storage, separation-of-duties, and rotation requirements for every fund- or deploy-capable key.
 - [Oracle Message Format](./ORACLE_MESSAGE_FORMAT.md) — canonical signed payload, verification, expiry, and replay rules.
 - [Market Lifecycle State Machine](./MARKET_LIFECYCLE.md) — states, transitions, triggers, and permissioned roles.
 - [Indexer Cursor Backup](./INDEXER_CURSOR_BACKUP.md) — checkpoint backup, restore, replay, and retention procedure.
@@ -12,6 +17,8 @@
 - [Fee Schedule and Caps](./FEE_SCHEDULE.md) — every protocol fee, who pays it, and the constant and error code that cap it.
 - [Claim Lifecycle](./CLAIM_LIFECYCLE.md) — resolved vs. finalized vs. claimed, and which views report each.
 - [Deployment Runbook](./DEPLOYMENT_RUNBOOK.md) — deployment, monitoring, and emergency procedures.
+- [Deployment Verification Checklist](./DEPLOYMENT_VERIFICATION_CHECKLIST.md) — copyable pre-deploy, deploy, and post-deploy gates with sign-off.
+- [Dependency Update Cadence](./DEPENDENCY_UPDATE_CADENCE.md) — weekly Dependabot/audit cadence, urgent security updates, and release gates.
 - [Local Runbook](./local-runbook.md) — local end-to-end setup.
 - [Local Development Troubleshooting](./LOCAL_DEV_TROUBLESHOOTING.md) — fixes for common environment, database, wallet, RPC, and toolchain issues.
 - [Structured Logging and Correlation IDs](./LOGGING.md) — JSON log schema and request/job correlation.

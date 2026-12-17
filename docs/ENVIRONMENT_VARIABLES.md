@@ -68,21 +68,29 @@ The full table is in [`bot/DEPLOYMENT.md`](../bot/DEPLOYMENT.md). The minimum re
 
 Secrets are configured under the repository's **Settings → Secrets and variables → Actions**. `GITHUB_TOKEN` is provided automatically and does not need to be created.
 
-| Secret | Workflow | Required | Purpose |
-| --- | --- | --- | --- |
-| `STELLAR_TESTNET_SECRET_KEY` | `deploy-testnet.yml` | **Yes** | Testnet deployer key; also becomes the contract treasury. |
-| `MAINNET_DEPLOYER_SECRET` | `deploy-mainnet.yml` | **Yes** | Mainnet deployer key. |
-| `MAINNET_XLM_SAC` | `deploy-mainnet.yml` | **Yes** | XLM Stellar Asset Contract ID used during initialization. |
-| `MAINNET_TREASURY_ADDRESS` | `deploy-mainnet.yml` | **Yes** | Treasury recipient; the workflow fails when it is empty. |
-| `VALIDATION_CLOUD_KEY` | `deploy-mainnet.yml` | **Yes** | Key used in the Validation Cloud mainnet RPC URL. |
-| `STELLAR_MAINNET_BETTOR_SECRET_KEY` | `deploy-mainnet.yml` | Only with `run_lifecycle_smoke: true` | Pre-funded bettor key for the paid settlement smoke test. |
-| `VERCEL_TOKEN` | `preview-deploy.yml` | **Yes**, for preview deploys | Vercel CLI authentication. |
-| `VERCEL_ORG_ID` | `preview-deploy.yml` | **Yes**, for preview deploys | Vercel organization ID. |
-| `VERCEL_PROJECT_ID` | `preview-deploy.yml` | **Yes**, for preview deploys | Vercel project ID. |
-| `MAINNET_CONTRACT_ID` | `verify-contract-bytecode.yml` | When no contract ID is supplied to the workflow | Deployed mainnet contract to verify. |
-| `TESTNET_CONTRACT_ID` | `verify-contract-bytecode.yml` | When no contract ID is supplied to the workflow | Deployed testnet contract to verify. |
-| `PAT_TOKEN` | `tag-release.yml` | **Yes**, for release tags | Personal access token whose tag push triggers downstream workflows; `GITHUB_TOKEN` deliberately does not. |
-| `GITLEAKS_LICENSE` | `secrets-scan.yml` | No | Gitleaks Pro license key. |
+Configure the GitHub Actions environments `testnet` (staging) and `mainnet`
+(production). Store `STELLAR_TESTNET_SECRET_KEY` only in `testnet`; store the `MAINNET_*`,
+`VALIDATION_CLOUD_KEY`, and `STELLAR_MAINNET_BETTOR_SECRET_KEY` values only in
+`mainnet`. Remove any repository-level copies of these deployment secrets,
+otherwise they remain available to workflows outside the intended environment.
+Require approval for the `mainnet` environment according to the release policy;
+testnet deployments use the separate `testnet` environment.
+
+| Secret | Workflow | Scope | Required | Purpose |
+| --- | --- | --- | --- | --- |
+| `STELLAR_TESTNET_SECRET_KEY` | `deploy-testnet.yml` | `testnet` (staging) | **Yes** | Testnet deployer key; also becomes the contract treasury. |
+| `MAINNET_DEPLOYER_SECRET` | `deploy-mainnet.yml` | `mainnet` (production) | **Yes** | Mainnet deployer key. |
+| `MAINNET_XLM_SAC` | `deploy-mainnet.yml` | `mainnet` (production) | **Yes** | XLM Stellar Asset Contract ID used during initialization. |
+| `MAINNET_TREASURY_ADDRESS` | `deploy-mainnet.yml` | `mainnet` (production) | **Yes** | Treasury recipient; the workflow fails when it is empty. |
+| `VALIDATION_CLOUD_KEY` | `deploy-mainnet.yml` | `mainnet` (production) | **Yes** | Key used in the Validation Cloud mainnet RPC URL. |
+| `STELLAR_MAINNET_BETTOR_SECRET_KEY` | `deploy-mainnet.yml` | `mainnet` (production) | Only with `run_lifecycle_smoke: true` | Pre-funded bettor key for the paid settlement smoke test. |
+| `VERCEL_TOKEN` | `preview-deploy.yml` | Repository | **Yes**, for preview deploys | Vercel CLI authentication. |
+| `VERCEL_ORG_ID` | `preview-deploy.yml` | Repository | **Yes**, for preview deploys | Vercel organization ID. |
+| `VERCEL_PROJECT_ID` | `preview-deploy.yml` | Repository | **Yes**, for preview deploys | Vercel project ID. |
+| `MAINNET_CONTRACT_ID` | `verify-contract-bytecode.yml` | Repository | When no contract ID is supplied to the workflow | Deployed mainnet contract to verify. |
+| `TESTNET_CONTRACT_ID` | `verify-contract-bytecode.yml` | Repository | When no contract ID is supplied to the workflow | Deployed testnet contract to verify. |
+| `PAT_TOKEN` | `tag-release.yml` | Repository | **Yes**, for release tags | Personal access token whose tag push triggers downstream workflows; `GITHUB_TOKEN` deliberately does not. |
+| `GITLEAKS_LICENSE` | `secrets-scan.yml` | Repository | No | Gitleaks Pro license key. |
 
 Forks of this repository do not have these secrets; the deploy and preview workflows skip themselves on forks instead of failing noisily.
 

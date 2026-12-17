@@ -457,6 +457,16 @@ export class Poller {
       this.errorCount += settlementsFailed;
       this.pendingPoolsCount = poolsExpiredUnsettled - settlementsSucceeded;
 
+      if (settlementsFailed > 0) {
+        logger.error("settlement_job_failed", {
+          cycle: this.cycleCount,
+          settlementsFailed,
+          failedPools: results
+            .filter((result) => !result.success)
+            .map(({ poolId, error }) => ({ poolId, error })),
+        });
+      }
+
       // ── Step 4: track persistent failures ───────────────────────────────
       for (const result of results) {
         if (result.success) {

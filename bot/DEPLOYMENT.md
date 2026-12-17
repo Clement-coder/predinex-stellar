@@ -63,10 +63,26 @@ DRY_RUN=true npm start
 | `WEBHOOK_FAILURE_WINDOW_SECONDS` | — | `900` | Rolling failure window in seconds |
 | `WEBHOOK_TIMEOUT_MS` | — | `10000` | Timeout for one webhook delivery attempt |
 | `LOG_LEVEL` | — | `info` | `debug`, `info`, `warn`, `error` |
+| `BOT_COMMAND_SECRET` | — | — | HMAC-SHA256 secret for verifying signed admin commands (≥ 16 chars). Set this in production to reject unsigned control requests. |
 
 > **Security note**: `BOT_SECRET_KEY` gives full admin control over the contract.
 > Treat it like a root password. Use a secrets manager in production — never
 > commit it to source control.
+
+---
+
+## Failed Settlement Alerting
+
+Each cycle with failed settlement attempts writes a `settlement_job_failed`
+error log containing the cycle, affected pool IDs, and transaction errors.
+Configure the log provider to alert on this event. If `WEBHOOK_URL` is set,
+the bot also sends the existing `settlement_cycle` webhook with failed attempts
+in its payload; webhook delivery can be signed with `WEBHOOK_SECRET`.
+
+The bot's Docker Compose logging policy keeps five 20 MB rotated files (about
+100 MB maximum local storage per container). For production, forward logs to a
+centralized provider with the 30-day retention policy described in
+[`docs/LOGGING.md`](../docs/LOGGING.md).
 
 ---
 
@@ -227,6 +243,33 @@ fly scale count 1  # start again
 
 ## Monitoring and Alerting
 
+The bot exposes Prometheus text metrics at `GET /metrics` on port `3000` by
+default (`HEALTH_CHECK_PORT`), alongside the existing `/health/live`,
+`/health/ready`, and JSON `/health/metrics` endpoints. The RPC counters record
+success/error for measured Soroban calls, and the histogram records each call's
+latency, including failed attempts. Health checks and application health
+metrics remain compatible.
+
+For Docker Compose, the health port is exposed to peer containers only. Add a
+Prometheus scrape target on the same Compose network:
+
+```yaml
+scrape_configs:
+  - job_name: predinex-settlement-bot
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["settlement-bot:3000"]
+```
+
+Load [`monitoring/prometheus-alerts.yml`](monitoring/prometheus-alerts.yml) as
+Prometheus rules. It defines an RPC p95 latency alert (>2 seconds for 10
+minutes), multi-window error-budget burn alerts, and an unavailable-metrics
+alert. The starting SLO is 99.5% successful RPC requests over 30 days; see the
+[operations runbook](../docs/DEPLOYMENT_RUNBOOK.md#monitoring-dashboard-setup)
+for the SLI, thresholds, and severity routing. For non-Compose deployments,
+make port 3000 reachable only by the private monitoring network; do not expose
+the metrics endpoint publicly.
+
 The bot emits structured JSON logs to stdout/stderr. Each log line contains:
 - `ts` — ISO-8601 timestamp
 - `level` — `debug` | `info` | `warn` | `error`
@@ -277,9 +320,54 @@ function verifyWebhook(body: string, secret: string, header: string): boolean {
 - [ ] Bot wallet holds only enough XLM for transaction fees (~1 XLM buffer is sufficient)
 - [ ] `BOT_SECRET_KEY` is stored in a secrets manager (Railway secrets, Fly secrets, AWS Secrets Manager, etc.) — never in source control or plaintext files
 - [ ] `WEBHOOK_SECRET` is set so webhook consumers can verify requests
+- [ ] `BOT_COMMAND_SECRET` is set (≥ 16 chars) so the bot rejects unsigned admin commands
 - [ ] Firewall / egress rules allow only the Soroban RPC endpoint
 - [ ] Alerts configured for `error`-level log messages
 - [ ] `DRY_RUN=true` tested before enabling `AUTO_SETTLE_ENABLED=true` in production
+
+---
+
+## Signed Admin Commands
+
+The bot can verify signed commands before acting on privileged operations.
+Any caller (admin tooling, CI pipeline, control plane) must sign its request
+with the `BOT_COMMAND_SECRET` using HMAC-SHA256 and include two headers:
+
+| Header | Value |
+|---|---|
+| `X-Predinex-Timestamp` | Unix epoch seconds (integer string) |
+| `X-Predinex-Signature` | `sha256=<hex digest>` |
+
+The signature covers the request body and timestamp:
+
+```
+HMAC-SHA256(key=BOT_COMMAND_SECRET, message="${timestamp}:${bodyString}")
+```
+
+The bot rejects any command whose timestamp is more than 5 minutes old
+(replay protection) or whose signature does not match.
+
+Use the `signCommand` helper from `bot/src/signed-command.ts` in admin tooling:
+
+```typescript
+import { signCommand } from "./signed-command.js";
+
+const body = JSON.stringify({ action: "pause_polling" });
+const { timestamp, signature } = signCommand(body, process.env.BOT_COMMAND_SECRET);
+
+fetch(botControlUrl, {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "X-Predinex-Timestamp": timestamp,
+    "X-Predinex-Signature": signature,
+  },
+  body,
+});
+```
+
+If `BOT_COMMAND_SECRET` is not set, the bot will reject all signed-command
+verification calls with a `missing_secret` error. Set the secret in production.
 
 ---
 

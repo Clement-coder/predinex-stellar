@@ -1,8 +1,8 @@
 ﻿/**
  * Health check HTTP server for orchestrator monitoring.
  *
- * Exposes JSON endpoints over Node's built-in `http` module (no framework
- * dependency needed for these small routes):
+ * Exposes lightweight health and metrics endpoints over Node's built-in
+ * `http` module (no framework dependency needed):
  *
  *   GET /healthz         - liveness probe (canonical Kubernetes path, #1429).
  *                           Always 200 while the process is responding to
@@ -24,6 +24,9 @@
  *   POST /command        - operator command endpoint (supports `health` command)
  *                           with per-user rate limiting and argument validation.
  *
+ *   GET /metrics           - Prometheus text-format Soroban RPC counters
+ *                           and latency histogram.
+ *
  * The port is configurable via HEALTH_CHECK_PORT (default 3000). The whole
  * server can be disabled via HEALTH_CHECK_ENABLED=false.
  */
@@ -32,6 +35,7 @@ import http from "node:http";
 import { createHash } from "node:crypto";
 import type { Poller } from "./poller.js";
 import { logger } from "./logger.js";
+import { renderRpcMetrics } from "./rpc-metrics.js";
 
 function sendJson(res: http.ServerResponse, statusCode: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -157,25 +161,15 @@ export class HealthServer {
           sendJson(res, 200, this.poller.getMetrics());
           return;
 
-        case "/health": {
-          this.assertMethod(req, res, ["GET"]);
-          if (res.writableEnded) return;
-          const health = await this.poller.checkReadiness();
-          sendJson(res, 200, {
-            status: health.healthy ? "ok" : "degraded",
-            rpc: health.healthy
-              ? { connected: true, latestLedger: health.latestLedger }
-              : { connected: false, error: health.error },
-            metrics: this.poller.getMetrics(),
+        case "/metrics": {
+          const payload = renderRpcMetrics();
+          res.writeHead(200, {
+            "content-type": "text/plain; version=0.0.4; charset=utf-8",
+            "content-length": Buffer.byteLength(payload),
           });
+          res.end(payload);
           return;
         }
-
-        case "/command":
-          this.assertMethod(req, res, ["POST"]);
-          if (res.writableEnded) return;
-          await this.handleCommand(req, res);
-          return;
 
         default:
           sendJson(res, 404, {

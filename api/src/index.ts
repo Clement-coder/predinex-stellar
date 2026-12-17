@@ -9,6 +9,7 @@
  */
 
 export * from './types/index.js';
+export * from './lib/asset.js';
 export * from './config/cors.js';
 export * from './app.js';
 export * from './middleware/rate-limit.js';

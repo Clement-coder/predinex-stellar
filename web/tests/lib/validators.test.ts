@@ -6,6 +6,7 @@ import {
   validateOutcome,
   validateDuration,
   validateStellarAddress,
+  validateWalletAddress,
   validateStellarContractAddress,
   validateOutcomesList,
   MAX_TITLE_LENGTH,
@@ -91,6 +92,17 @@ describe('validateStellarAddress', () => {
       expect(result.error).toMatch(/required/i);
     });
 
+    it('accepts addresses with surrounding whitespace by trimming', () => {
+      const result = validateStellarAddress('  GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ  ');
+      expect(result.valid).toBe(true);
+    });
+
+    it('rejects a whitespace-only string', () => {
+      const result = validateStellarAddress('   ');
+      expect(result.valid).toBe(false);
+      expect(result.error).toMatch(/required/i);
+    });
+
     it('rejects a null input', () => {
       const result = validateStellarAddress(null as never);
       expect(result.valid).toBe(false);
@@ -134,6 +146,29 @@ describe('validateStellarAddress', () => {
       expect(result.valid).toBe(false);
       expect(result.error).toMatch(/invalid.*format/i);
     });
+  });
+});
+
+describe('validateWalletAddress', () => {
+  it('accepts a valid G-prefixed wallet address', () => {
+    const result = validateWalletAddress('GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ');
+    expect(result.valid).toBe(true);
+    expect(result.error).toBeUndefined();
+  });
+
+  it('trims surrounding whitespace on valid wallet addresses', () => {
+    const result = validateWalletAddress('  GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ  ');
+    expect(result.valid).toBe(true);
+  });
+
+  it('rejects empty or whitespace-only input', () => {
+    expect(validateWalletAddress('')).toEqual({ valid: false, error: 'Wallet address is required' });
+    expect(validateWalletAddress('   ')).toEqual({ valid: false, error: 'Wallet address is required' });
+  });
+
+  it('rejects contract C-prefixed addresses and malformed values', () => {
+    expect(validateWalletAddress('CA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUWDA').valid).toBe(false);
+    expect(validateWalletAddress('GSHORT').valid).toBe(false);
   });
 });
 

@@ -85,6 +85,10 @@ spans are emitted automatically.
 | `OTEL_TRACING_ENABLED` | `false` | Set to `true` to export traces |
 | `OTEL_SERVICE_NAME` | `predinex-api` | Service name reported on spans |
 
+## Queue message validation
+
+Background/job payload helpers in `src/middleware/tracing.ts` validate queue message shape before use. `injectJobTraceContext` and `withJobSpan` accept only object-shaped `traceContext` values with string entries, and `validateTracedJobPayload` can be used by queue consumers to reject malformed messages before processing.
+
 ## API Endpoints
 
 ### GET /api/markets

@@ -62,6 +62,21 @@ The full table is in [`bot/DEPLOYMENT.md`](../bot/DEPLOYMENT.md). The minimum re
 
 `STELLAR_NETWORK` defaults to `testnet`. `AUTO_SETTLE_ENABLED`, oracle settings, webhook settings, and retry knobs are optional and documented in the bot deployment guide. Webhook delivery alerts are configured with `WEBHOOK_FAILURE_ALERT_THRESHOLD`, `WEBHOOK_FAILURE_WINDOW_SECONDS`, and optional `WEBHOOK_CONSUMER_NAME`; see [WEBHOOK_DELIVERY_MONITORING.md](./WEBHOOK_DELIVERY_MONITORING.md).
 
+Bot service configuration defaults (see [`bot/DEPLOYMENT.md`](../bot/DEPLOYMENT.md) for the full table):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `POLL_INTERVAL_MS` | `300000` | Poll interval (ms) |
+| `BATCH_SIZE` | `100` | Pools read per RPC call (max 100) |
+| `RPC_MAX_CONCURRENT_REQUESTS` | `4` | Max concurrent in-flight RPC requests/subscriptions |
+| `MAX_RETRIES` | `3` | Max transaction/RPC retry attempts |
+| `RETRY_BASE_DELAY_MS` | `1000` | Base retry delay (ms) |
+| `WEBHOOK_TIMEOUT_MS` | `10000` | Webhook delivery timeout (ms) |
+| `WEBHOOK_MAX_RETRIES` | `3` | Total webhook delivery attempts (including first) |
+| `WEBHOOK_RETRY_BASE_DELAY_MS` | `1000` | Base webhook backoff delay (ms) |
+| `HEALTH_CHECK_PORT` | `3000` | Health/metrics port |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+
 ---
 
 ## 4. GitHub Actions secrets

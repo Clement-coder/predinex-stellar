@@ -148,8 +148,8 @@ function buildSignature(body: string, secret: string): string {
 // Delivery
 // ---------------------------------------------------------------------------
 
-const WEBHOOK_MAX_RETRIES = 3;
-const WEBHOOK_RETRY_BASE_DELAY_MS = 1_000;
+const DEFAULT_WEBHOOK_MAX_RETRIES = 3;
+const DEFAULT_WEBHOOK_RETRY_BASE_DELAY_MS = 1_000;
 
 /**
  * Send a webhook notification with retry and dead-letter fallback.
@@ -208,6 +208,8 @@ export async function notify(
   let lastError: string | undefined;
 
   try {
+    const maxRetries = Math.max(0, (config.webhookMaxRetries ?? DEFAULT_WEBHOOK_MAX_RETRIES) - 1);
+    const baseDelayMs = config.webhookRetryBaseDelayMs ?? DEFAULT_WEBHOOK_RETRY_BASE_DELAY_MS;
     await withRetry(
       async () => {
         const response = await withUpstreamTimeout(fetch(webhookUrl, {
@@ -229,8 +231,8 @@ export async function notify(
         failureMonitor.recordSuccess(consumerName, payload.event);
       },
       {
-        maxRetries: WEBHOOK_MAX_RETRIES,
-        baseDelayMs: WEBHOOK_RETRY_BASE_DELAY_MS,
+        maxRetries,
+        baseDelayMs,
         label: "webhook-delivery",
         shouldRetry: (err) => {
           const msg = String(err);
@@ -246,7 +248,7 @@ export async function notify(
     logger.error("Webhook delivery failed permanently after retries", {
       consumerName,
       eventType: payload.event,
-      attempts: WEBHOOK_MAX_RETRIES + 1,
+      attempts: maxRetries + 1,
       ...safe,
       totalFailures,
       cycleNumber: payload.cycleNumber,

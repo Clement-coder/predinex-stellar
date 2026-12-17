@@ -38,12 +38,13 @@ async function simulateContractCall(
   functionName: string,
   args: xdr.ScVal[],
   config: BotConfig,
+  withRpcConcurrency: <T>(fn: () => Promise<T>) => Promise<T> = async (fn) => fn(),
 ): Promise<unknown> {
   return withRetry(
     async () => {
-      const sourceAccount = await observeRpcCall("getAccount", () =>
+      const sourceAccount = await withRpcConcurrency(() => observeRpcCall("getAccount", () =>
         server.getAccount(sourcePublicKey),
-      );
+      ));
 
       const contract = new Contract(contractId);
       const tx = new TransactionBuilder(sourceAccount, {
@@ -54,9 +55,9 @@ async function simulateContractCall(
         .setTimeout(SIMULATE_TIMEOUT_SECS)
         .build();
 
-      const result = await observeRpcCall("simulateTransaction", () =>
+      const result = await withRpcConcurrency(() => observeRpcCall("simulateTransaction", () =>
         server.simulateTransaction(tx),
-      );
+      ));
 
       if (rpc.Api.isSimulationError(result)) {
         throw new Error(
@@ -101,6 +102,9 @@ export class ContractClient {
   /** Public key used as the simulated source — does not need funds for reads */
   private readonly sourcePublicKey: string;
   private readonly config: BotConfig;
+  /** Bounds concurrent in-flight RPC requests to avoid subscription/connection overload. */
+  private rpcInFlight = 0;
+  private readonly rpcWaitQueue: Array<() => void> = [];
 
   constructor(config: BotConfig) {
     this.config = config;
@@ -111,6 +115,21 @@ export class ContractClient {
     this.contractId = config.contractId;
     // Use public key for simulation source
     this.sourcePublicKey = config.botPublicKey;
+  }
+
+  private async withRpcConcurrency<T>(fn: () => Promise<T>): Promise<T> {
+    const limit = Math.max(1, this.config.rpcMaxConcurrentRequests ?? 1);
+    if (this.rpcInFlight >= limit) {
+      await new Promise<void>((resolve) => this.rpcWaitQueue.push(resolve));
+    }
+    this.rpcInFlight += 1;
+    try {
+      return await fn();
+    } finally {
+      this.rpcInFlight = Math.max(0, this.rpcInFlight - 1);
+      const next = this.rpcWaitQueue.shift();
+      if (next) next();
+    }
   }
 
   /**
@@ -126,6 +145,7 @@ export class ContractClient {
       "get_pool_count",
       [],
       this.config,
+      this.withRpcConcurrency.bind(this),
     );
     return Number(result as bigint | number);
   }
@@ -150,6 +170,7 @@ export class ContractClient {
         nativeToScVal(Math.min(count, 100), { type: "u32" }),
       ],
       this.config,
+      this.withRpcConcurrency.bind(this),
     );
 
     // scValToNative returns an array of pool objects or nulls

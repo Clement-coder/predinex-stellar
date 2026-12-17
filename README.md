@@ -72,6 +72,16 @@ stateDiagram-v2
 - **Robust Security**: Built with Rust and Soroban's secure-by-design architecture.
 - **Transparency**: Fully verifiable on-chain data and transaction history.
 
+## 📖 Prediction Market Glossary
+
+- **Market / pool**: A question and its available outcomes, represented on-chain by a pool.
+- **Outcome**: One possible answer to the market question, such as “Yes” or “No.”
+- **Stake**: The net amount recorded for a user's selected outcome after any bet fee is deducted.
+- **Bet fee**: An optional fee charged on the gross amount of each bet before the net stake is added to the pool.
+- **Settlement**: The act of recording the winning outcome after the betting period; it does not itself send winnings to users.
+- **Claim**: A winner's separate transaction to withdraw their pro-rata payout after settlement.
+- **Basis point (bp)**: One hundredth of a percent; 100 bps is 1% and 200 bps is 2%.
+
 ## 🗂 Repository Layout
 
 - `contracts/predinex` — the core Soroban prediction-market contract (pool lifecycle, betting, settlement, LP incentives).
@@ -89,7 +99,9 @@ stateDiagram-v2
 - [Rust](https://www.rust-lang.org/)
 - [Stellar CLI](https://developers.stellar.org/docs/build/smart-contracts/getting-started/setup#install-the-stellar-cli)
 - [Node.js](https://nodejs.org/) (v18+)
-- A Stellar wallet (e.g. [Freighter](https://www.freighter.app/))
+- A Stellar-compatible wallet that supports the app's active WalletConnect flow (see [wallet and network support](./web/docs/WALLET_NETWORK_SUPPORT.md))
+
+For the web app, connect through WalletConnect, select a supported Stellar network, and use an account funded with the pool's accepted asset and enough native asset for network fees. Your wallet must be able to sign and approve transactions. Freighter is supported through WalletConnect, not as a separate direct connection option in the current UI.
 
 ### Installation
 

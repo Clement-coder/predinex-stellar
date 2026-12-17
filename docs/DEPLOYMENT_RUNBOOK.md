@@ -6,7 +6,7 @@ This runbook covers deployment, monitoring, incident response, and emergency pro
 
 ## Deployment Procedures
 
-For full deployment instructions, including testnet and mainnet, please refer to the [Deployment Guide](deployment.md).
+For full deployment instructions, including testnet and mainnet, please refer to the [Deployment Guide](deployment.md). Use the [Deployment Verification Checklist](./DEPLOYMENT_VERIFICATION_CHECKLIST.md) as the copyable pre/deploy/post-deploy gate, and confirm key handling against the [Key Custody Requirements](./KEY_CUSTODY_REQUIREMENTS.md).
 
 ### Graceful Service Shutdown & Smoke Check
 For verifying clean worker exit on SIGTERM, connection draining, and audit logging during deployments, see [`docs/GRACEFUL_SHUTDOWN.md`](./GRACEFUL_SHUTDOWN.md).

@@ -3,6 +3,10 @@
 RESTful API for the Predinex Lending Protocol — budget, compliance, emergency,
 gas estimation, insurance, referral, reputation and simulation modules.
 
+For the HTTP status and application error codes returned by these routes, see
+the [HTTP API Error Code Reference](../docs/API_ERROR_CODES.md). Copyable
+request and response samples are in [API Integration Examples](../docs/API_INTEGRATION_EXAMPLES.md).
+
 ## Quick Start (HTTP server)
 
 A single command starts a process that binds a port and serves every route

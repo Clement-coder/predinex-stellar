@@ -80,6 +80,8 @@ stateDiagram-v2
 - `packages/widget` — the embeddable pool widget for third-party sites.
 - `bot` — automated off-chain workflows (oracle reporting, market upkeep).
 - `docs` — protocol, contract API, deployment, and development documentation (including the [Market Lifecycle State Machine](docs/MARKET_LIFECYCLE.md)).
+- [HTTP API Error Code Reference](docs/API_ERROR_CODES.md) — API error identifiers and client handling guidance.
+- [Maintenance Window Communication](docs/MAINTENANCE_COMMUNICATION.md) — planned maintenance announcement checklist and templates.
 - [Local development troubleshooting](docs/LOCAL_DEV_TROUBLESHOOTING.md) — symptoms, causes, and fixes for common environment, database, wallet, and RPC issues.
 - [Operations and documentation index](docs/README.md) — incident response, deployment, and local runbooks, including the [environment variable reference](docs/ENVIRONMENT_VARIABLES.md).
 - `scripts` — bootstrap and CI/verification helpers.
@@ -154,7 +156,7 @@ Predinex Stellar ships in phases, growing from core on-chain mechanics to a full
 
 ## 🤝 Contributing & Releases
 
-We welcome contributions! Please read the [Contributing Guide](./CONTRIBUTING.md) first — it covers local setup, running checks, documentation standards, and the issue/PR workflow.
+We welcome contributions! Start with the [Contributor Setup Guide](./CONTRIBUTING.md) — it covers local setup, running checks, documentation standards, and the issue/PR workflow.
 
 Additional development guides:
 - [Local End-to-End Runbook](./docs/local-runbook.md) — build the contract, deploy to testnet, and wire the web app from a clean checkout

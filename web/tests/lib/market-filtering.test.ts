@@ -84,6 +84,25 @@ describe('market filtering', () => {
     expect(filterAndSortMarkets(markets, { ...baseFilters, resolution: 'all' })).toHaveLength(5);
   });
 
+  it('can filter deprecated markets without folding them into settled ones', () => {
+    const markets = [
+      market({ poolId: 1, status: 'active' }),
+      market({ poolId: 2, status: 'settled', totalVolume: 20_000_000 }),
+      market({ poolId: 3, status: 'deprecated', deprecated: true, totalVolume: 30_000_000 }),
+    ];
+
+    expect(filterAndSortMarkets(markets, { ...baseFilters, status: 'deprecated' }).map((m) => m.poolId)).toEqual([
+      3,
+    ]);
+    expect(filterAndSortMarkets(markets, { ...baseFilters, status: 'settled' }).map((m) => m.poolId)).toEqual([2]);
+    expect(filterAndSortMarkets(markets, { ...baseFilters, resolution: 'resolved' }).map((m) => m.poolId)).toEqual([2]);
+    expect(filterAndSortMarkets(markets, baseFilters)).toHaveLength(3);
+
+    const params = marketFiltersToParams({ ...baseFilters, status: 'deprecated' });
+    expect(params.get('status')).toBe('deprecated');
+    expect(parseMarketFiltersFromParams(params).status).toBe('deprecated');
+  });
+
   it('round-trips the resolution filter through URL params', () => {
     const params = marketFiltersToParams({ ...baseFilters, resolution: 'resolved' });
     expect(params.toString()).toBe('resolution=resolved');

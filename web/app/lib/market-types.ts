@@ -18,6 +18,7 @@ export interface PoolData {
   assetType?: string;
   disputed?: boolean;
   frozen?: boolean;
+  deprecated?: boolean;
   settlementStatus?: 'paid' | 'pending';
 }
 
@@ -30,7 +31,8 @@ export interface ProcessedMarket {
   totalVolume: number;
   oddsA: number;
   oddsB: number;
-  status: 'active' | 'settled' | 'expired' | 'frozen' | 'disputed';
+  status: 'active' | 'settled' | 'expired' | 'frozen' | 'disputed' | 'deprecated';
+  deprecated?: boolean;
   /** Winning outcome index (0 = outcomeA, 1 = outcomeB). Null when not yet settled. */
   winningOutcome: number | null;
   timeRemaining: number | null;
@@ -72,8 +74,8 @@ export interface PaginationState {
   totalPages: number;
 }
 
-export type MarketStatus = 'active' | 'settled' | 'expired' | 'frozen' | 'disputed';
-export type MarketStatusFilter = 'all' | 'open' | 'settled' | 'disputed' | 'frozen' | 'expired';
+export type MarketStatus = 'active' | 'settled' | 'expired' | 'frozen' | 'disputed' | 'deprecated';
+export type MarketStatusFilter = 'all' | 'open' | 'settled' | 'disputed' | 'frozen' | 'expired' | 'deprecated';
 // #1703 — coarse resolution stages above the market table: open (accepting
 // bets), resolving (expired or disputed, awaiting final settlement), resolved
 // (settled).
@@ -215,7 +217,7 @@ export interface Pool {
   settled: boolean;
   winningOutcome: number | undefined;
   expiry: number;
-  status: 'active' | 'settled' | 'expired' | 'frozen' | 'disputed';
+  status: 'active' | 'settled' | 'expired' | 'frozen' | 'disputed' | 'deprecated';
   participant_count?: number;
   settlementStatus?: 'paid' | 'pending';
 }

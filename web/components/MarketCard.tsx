@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Clock, TrendingUp, Users, CheckCircle, XCircle, Star, Snowflake, AlertTriangle, Trophy } from 'lucide-react';
+import { Clock, TrendingUp, Users, CheckCircle, XCircle, Star, Snowflake, AlertTriangle, Trophy, Archive } from 'lucide-react';
 import { ProcessedMarket } from '@/app/lib/market-types';
 import { formatOdds, formatTokenAmount } from '@/app/lib/formatting';
 import { formatDisplayAddress } from '@/app/lib/address-display';
@@ -36,6 +36,8 @@ export default function MarketCard({ market }: MarketCardProps) {
         return 'bg-cyan-500/10 text-cyan-500';
       case 'disputed':
         return 'bg-orange-500/10 text-orange-500';
+      case 'deprecated':
+        return 'bg-amber-500/10 text-amber-500';
       default:
         return 'bg-gray-500/10 text-gray-500';
     }
@@ -53,6 +55,8 @@ export default function MarketCard({ market }: MarketCardProps) {
         return <Snowflake className="w-3 h-3" />;
       case 'disputed':
         return <AlertTriangle className="w-3 h-3" />;
+      case 'deprecated':
+        return <Archive className="w-3 h-3" />;
       default:
         return null;
     }
@@ -70,6 +74,8 @@ export default function MarketCard({ market }: MarketCardProps) {
         return 'Frozen';
       case 'disputed':
         return 'Disputed';
+      case 'deprecated':
+        return 'Deprecated';
       default:
         return 'Unknown';
     }
@@ -117,7 +123,7 @@ export default function MarketCard({ market }: MarketCardProps) {
                   if (favoriteDisabled) return;
                   favorites.toggleFavorite(market.poolId);
                 }}
-                className={`h-11 w-11 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+                className={`h-11 w-11 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${FOCUS_RING_CLASSES} ${
                   favorite
                     ? 'bg-yellow-400/10 border-yellow-400/30 text-yellow-400 hover:bg-yellow-400/15'
                     : favoriteDisabled
@@ -157,7 +163,7 @@ export default function MarketCard({ market }: MarketCardProps) {
                   ? `Remove pool #${market.poolId} from comparison`
                   : `Add pool #${market.poolId} to comparison`
               }
-              className="h-6 w-6 rounded border-border/70 text-primary focus:ring-primary cursor-pointer shrink-0"
+              className={`h-6 w-6 rounded border-border/70 text-primary cursor-pointer shrink-0 ${FOCUS_RING_CLASSES}`}
             />
             <span className="truncate">
               {isCompared
@@ -187,6 +193,15 @@ export default function MarketCard({ market }: MarketCardProps) {
 
         {/* Market Info */}
         <div className="space-y-4 shrink-0">
+          {market.status === 'deprecated' && (
+            <div role="status" className="flex items-center gap-2 px-3 py-2 bg-amber-500/10 border border-amber-500/20 rounded-lg">
+              <Archive className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+              <span className="text-xs font-medium text-amber-400">
+                Deprecated — no longer accepting bets
+              </span>
+            </div>
+          )}
+
           {/* Resolution outcome banner — issue 1629 */}
           {market.status === 'settled' && market.winningOutcome !== undefined && market.winningOutcome !== null && (
             <div className="flex items-center gap-2 px-3 py-2 bg-green-500/10 border border-green-500/20 rounded-lg">
@@ -245,7 +260,7 @@ export default function MarketCard({ market }: MarketCardProps) {
                 secondsRemaining={
                   market.timeRemaining ?? (market.status === 'active' ? null : 0)
                 }
-                settled={market.status === 'settled'}
+                settled={market.status === 'settled' || market.status === 'deprecated'}
                 showIcon
               />
             </div>

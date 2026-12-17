@@ -26,6 +26,7 @@ const STATUS_VALUES = new Set<MarketStatusFilter>([
   'disputed',
   'frozen',
   'expired',
+  'deprecated',
 ]);
 const RESOLUTION_VALUES = new Set<ResolutionFilter>(['all', 'open', 'resolving', 'resolved']);
 const SORT_VALUES = new Set<SortOption>(['newest', 'ending-soon', 'volume', 'participants']);
@@ -128,6 +129,7 @@ export function getMarketAssetOptions(markets: ProcessedMarket[]): string[] {
 // stages shown in the resolution filter above the market table.
 function matchesResolution(market: ProcessedMarket, resolution: ResolutionFilter): boolean {
   if (resolution === 'all') return true;
+  if (market.status === 'deprecated') return false;
   if (resolution === 'open') return market.status === 'active';
   if (resolution === 'resolved') return market.status === 'settled';
   // 'resolving' — expired or disputed markets are past their close but have
@@ -145,6 +147,7 @@ function matchesStatus(market: ProcessedMarket, status: MarketStatusFilter): boo
   // #1537 — expired markets are produced by processMarketData but were
   // unreachable through the status filter, so they only ever surfaced under "all".
   if (status === 'expired') return market.status === 'expired';
+  if (status === 'deprecated') return market.status === 'deprecated';
   return false;
 }
 

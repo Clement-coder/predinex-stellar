@@ -98,13 +98,15 @@ function MarketsContent() {
       settled: 0,
       expired: 0,
       disputed: 0,
+      deprecated: 0,
     };
 
     filteredMarkets.forEach(market => {
       // #1537 — index by the count keys that exist: 'frozen' has no card and
       // previously produced NaN, and disputed markets were counted twice
       // (once by status, once by the disputed flag).
-      if (market.status === 'active') counts.active++;
+      if (market.status === 'deprecated') counts.deprecated++;
+      else if (market.status === 'active') counts.active++;
       else if (market.status === 'settled') counts.settled++;
       else if (market.status === 'expired') counts.expired++;
       else if (market.status === 'disputed' || market.disputed) counts.disputed++;

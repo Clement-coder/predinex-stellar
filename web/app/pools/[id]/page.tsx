@@ -249,13 +249,15 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
                             <span className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap ${
-                                pool.settled ? 'bg-zinc-800 text-zinc-400'
+                                pool.status === 'deprecated' ? 'bg-amber-500/10 text-amber-500'
+                                    : pool.settled ? 'bg-zinc-800 text-zinc-400'
                                     : pool.status === 'expired' ? 'bg-yellow-500/10 text-yellow-500'
                                     : pool.status === 'frozen' ? 'bg-blue-500/10 text-blue-500'
                                     : pool.status === 'disputed' ? 'bg-orange-500/10 text-orange-500'
                                     : 'bg-green-500/10 text-green-500'
                             }`}>
-                                {pool.settled ? 'Settled'
+                                {pool.status === 'deprecated' ? 'Deprecated'
+                                    : pool.settled ? 'Settled'
                                     : pool.status === 'expired' ? 'Expired'
                                     : pool.status === 'frozen' ? 'Frozen'
                                     : pool.status === 'disputed' ? 'Disputed'
@@ -412,7 +414,7 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                                 <span className="text-sm text-muted-foreground">Total Staked</span>
                                 <span className="font-bold">{formatPayout(stroopsToUnits(userBet!.amountA + userBet!.amountB))}</span>
                             </div>
-                            {pool.settled && userWonBet && (
+                            {pool.status !== 'deprecated' && pool.settled && userWonBet && (
                                 <div className="mt-2 text-sm text-green-400">
                                     Winner: {pool.winningOutcome === 0 ? pool.outcomeA : pool.outcomeB}
                                 </div>
@@ -421,7 +423,7 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                     )}
 
                     {/* Claim availability */}
-                    {pool.settled && (
+                    {pool.status !== 'deprecated' && pool.settled && (
                         <div className="mt-6">
                             <div className="bg-muted/30 p-4 rounded-xl mb-4">
                                 <h3 className="text-sm font-semibold mb-2">Claim Status</h3>
@@ -449,6 +451,13 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                     )}
 
                     {/* Status banners for non-active / non-settled pools */}
+                    {pool.status === 'deprecated' && (
+                        <div role="status" className="mt-6 p-4 bg-amber-500/10 border border-amber-500/20 rounded-xl">
+                            <p className="text-sm text-amber-400">
+                                This market is deprecated. It was voided, cancelled or archived and is no longer accepting bets.
+                            </p>
+                        </div>
+                    )}
                     {pool.status === 'expired' && !pool.settled && (
                         <div className="mt-6 p-4 bg-yellow-500/10 border border-yellow-500/20 rounded-xl">
                             <p className="text-sm text-yellow-400">
@@ -470,7 +479,7 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
                             </p>
                         </div>
                     )}
-                    {pool.settled && (
+                    {pool.status !== 'deprecated' && pool.settled && (
                         <div className="mt-6 p-4 bg-muted/30 border border-border rounded-xl">
                             <p className="text-sm text-muted-foreground">
                                 This pool has been settled. {pool.winningOutcome !== undefined && pool.winningOutcome !== null

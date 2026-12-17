@@ -198,3 +198,43 @@ fn batch_trades_commit_together_and_roll_back_a_late_failure() {
     assert_eq!(ctx.client.get_user_bet(&first, &user).unwrap().total_bet, 300);
     assert_eq!(ctx.client.get_user_bet(&second, &user).unwrap().total_bet, 300);
 }
+
+/// #1742 — The batch settle size is capped. A batch strictly larger than
+/// `MAX_BATCH_OPERATIONS` is truncated to exactly the cap, the caller is told
+/// so via the `truncated` flag, and entries beyond the cap are never settled.
+#[test]
+fn batch_settlement_size_is_capped_to_max_batch_operations() {
+    let ctx = BatchCtx::new();
+    let eligible = ctx.create_pool("Capped batch eligible market", 3_600);
+    let winner = Address::generate(&ctx.env);
+    ctx.fund_and_bet(&winner, eligible, 500);
+    ctx.env.ledger().with_mut(|li| li.timestamp = 3_601);
+
+    // First request is the eligible market; the rest are unknown pool ids that
+    // would fail individually but must never even be attempted past the cap.
+    let mut requests: Vec<PoolSettleRequest> = Vec::new(&ctx.env);
+    requests.push_back(PoolSettleRequest {
+        pool_id: eligible,
+        winning_outcome: 0,
+    });
+    for id in 0..MAX_BATCH_OPERATIONS {
+        requests.push_back(PoolSettleRequest {
+            pool_id: 50_000 + id,
+            winning_outcome: 0,
+        });
+    }
+
+    let results = ctx.client.settle_pools(&ctx.admin, &requests);
+    assert_eq!(results.results.len(), MAX_BATCH_OPERATIONS);
+    assert!(results.truncated, "oversized batch must be flagged as truncated");
+    // Every returned result corresponds to one of the first-cap requests —
+    // the eligible market settles, the unknown ids report typed failures.
+    let first = results.results.get(0).unwrap();
+    assert_eq!(first.pool_id, eligible);
+    assert!(first.success);
+    assert_eq!(first.error_code, 0);
+    assert_eq!(
+        ctx.client.get_pool(&eligible).unwrap().status,
+        PoolStatus::Settled(0)
+    );
+}

@@ -4,6 +4,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import BetHistoryTable from '@/app/components/dashboard/BetHistoryTable';
+import BetHistoryComponent from '@/app/components/BetHistory';
 import type { BetHistory, DashboardFilters } from '@/app/lib/market-types';
 import { renderWithProviders } from '../helpers/renderWithProviders';
 
@@ -149,10 +150,31 @@ describe('BetHistoryTable', () => {
     expect(dateHeader()).toHaveAttribute('aria-sort', 'descending');
   });
 
+  it('renders an accessible table skeleton while loading', () => {
+    renderWithProviders(
+      <BetHistoryTable history={[]} filters={defaultFilters} onFiltersChange={vi.fn()} isLoading />,
+    );
+
+    const status = screen.getByRole('status', { name: /loading betting history/i });
+    expect(status).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText(/loading betting history/i)).toBeInTheDocument();
+  });
+
   it('has no axe accessibility violations', async () => {
     renderWithProviders(<Harness />);
 
     const results = await axe.run(screen.getByRole('table'));
     expect(results.violations).toHaveLength(0);
+  });
+});
+
+describe('BetHistory portfolio table skeleton', () => {
+  it('renders an accessible table skeleton when isLoading is true', () => {
+    renderWithProviders(<BetHistoryComponent bets={[]} isLoading />);
+
+    const status = screen.getByRole('status', { name: /loading portfolio table/i });
+    expect(status).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText(/loading portfolio table/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no betting history yet/i)).not.toBeInTheDocument();
   });
 });

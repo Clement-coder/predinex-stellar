@@ -188,8 +188,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'invalid_event' }, { status: 400 });
   }
 
+  // Stable event identifiers make repeated deliveries idempotent: retries/replays
+  // return the original successful result instead of re-delivering.
   if (!claimEventId(event.eventId)) {
-    return NextResponse.json({ delivered: false, deduplicated: true }, { status: 200 });
+    return NextResponse.json({ delivered: true, deduplicated: true, idempotentReplay: true }, { status: 200 });
   }
 
   // Rebuild the payload in a fixed shape so field order is stable; the receiver
@@ -226,7 +228,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    return NextResponse.json({ delivered: true, statusCode: response.status });
+    return NextResponse.json({ delivered: true, statusCode: response.status, deduplicated: false });
   } catch (error) {
     recentlySeen.delete(event.eventId);
     console.error('[webhook] delivery failed:', error);

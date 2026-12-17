@@ -31,6 +31,7 @@ import type { SettlementAttempt } from "./types.js";
 import { logger } from "./logger.js";
 import { withRetry } from "./retry.js";
 import { observeRpcCall } from "./rpc-metrics.js";
+import { withWorkerSpan } from "./tracing.js";
 
 /** Base transaction fee in stroops */
 const BASE_FEE = "1000";

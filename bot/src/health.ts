@@ -161,6 +161,26 @@ export class HealthServer {
           sendJson(res, 200, this.poller.getMetrics());
           return;
 
+        case "/health": {
+          this.assertMethod(req, res, ["GET"]);
+          if (res.writableEnded) return;
+          const health = await this.poller.checkReadiness();
+          sendJson(res, 200, {
+            status: health.healthy ? "ok" : "degraded",
+            rpc: health.healthy
+              ? { connected: true, latestLedger: health.latestLedger }
+              : { connected: false, error: health.error },
+            metrics: this.poller.getMetrics(),
+          });
+          return;
+        }
+
+        case "/command":
+          this.assertMethod(req, res, ["POST"]);
+          if (res.writableEnded) return;
+          await this.handleCommand(req, res);
+          return;
+
         case "/metrics": {
           const payload = renderRpcMetrics();
           res.writeHead(200, {

@@ -26,6 +26,7 @@ function market(overrides: Partial<ProcessedMarket>): ProcessedMarket {
     participantCount: 2,
     assetType: 'XLM',
     disputed: false,
+    winningOutcome: null,
     ...overrides,
   };
 }
@@ -75,8 +76,9 @@ describe('market filtering', () => {
     ];
 
     expect(filterAndSortMarkets(markets, { ...baseFilters, resolution: 'open' }).map((m) => m.poolId)).toEqual([1]);
+    // Same createdAt defaults tie-break by poolId descending under the newest sort.
     expect(filterAndSortMarkets(markets, { ...baseFilters, resolution: 'resolving' }).map((m) => m.poolId)).toEqual([
-      2, 3,
+      3, 2,
     ]);
     expect(filterAndSortMarkets(markets, { ...baseFilters, resolution: 'resolved' }).map((m) => m.poolId)).toEqual([4]);
     expect(filterAndSortMarkets(markets, { ...baseFilters, resolution: 'all' })).toHaveLength(5);

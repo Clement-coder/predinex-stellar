@@ -27,6 +27,8 @@ interface UseMarketDiscoveryState {
   isLoading: boolean;
   error: string | null;
   refreshError: string | null;
+  isStale: boolean;
+  lastSuccessfulUpdateAt: number | null;
   blockHeightWarning: string | null;
   filters: MarketFilters;
   assetOptions: string[];
@@ -74,6 +76,10 @@ export function useMarketDiscovery(options: UseMarketDiscoveryOptions = {}): Use
   const [isLoading, setIsLoading] = useState<boolean>(() => !cacheSnapshot.isFresh);
   const [error, setError] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [isStale, setIsStale] = useState<boolean>(() => cacheSnapshot.markets.length > 0 && !cacheSnapshot.isFresh);
+  const [lastSuccessfulUpdateAt, setLastSuccessfulUpdateAt] = useState<number | null>(() =>
+    cacheSnapshot.markets.length > 0 ? (cacheSnapshot.updatedAtMs ?? Date.now()) : null
+  );
   const [filters, setFiltersState] = useState<MarketFilters>(() =>
     normalizeMarketFilters(initialFilters ?? DEFAULT_MARKET_FILTERS)
   );
@@ -130,6 +136,8 @@ export function useMarketDiscovery(options: UseMarketDiscoveryOptions = {}): Use
       hasAnyMarketsRef.current = processedMarkets.length > 0;
       setBlockHeightWarning(readBlockHeightWarning());
       setRefreshError(null);
+      setIsStale(false);
+      setLastSuccessfulUpdateAt(Date.now());
     } catch (err) {
       if (!isCurrentRequest()) return;
 
@@ -137,8 +145,10 @@ export function useMarketDiscovery(options: UseMarketDiscoveryOptions = {}): Use
       const issue = classifyConnectivityIssue(err);
       const message = getConnectivityMessage(issue, 'Loading markets');
 
+      // Keep last successful data visible; mark it stale and offer retry.
       if (hasAnyMarketsRef.current) {
         setRefreshError(message);
+        setIsStale(true);
       } else {
         setError(message);
       }
@@ -244,6 +254,8 @@ export function useMarketDiscovery(options: UseMarketDiscoveryOptions = {}): Use
     isLoading,
     error,
     refreshError,
+    isStale,
+    lastSuccessfulUpdateAt,
     blockHeightWarning,
     filters,
     assetOptions,

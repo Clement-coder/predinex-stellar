@@ -20,6 +20,7 @@ export * from './services/simulation-engine.js';
 export * from './services/insurance-engine.js';
 export * from './services/compliance-engine.js';
 export * from './services/reputation-engine.js';
+export * from './services/oracle-metadata.js';
 export * from './routes/simulation.js';
 export * from './routes/insurance.js';
 export * from './routes/compliance.js';

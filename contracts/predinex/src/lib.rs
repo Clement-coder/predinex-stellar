@@ -12663,6 +12663,13 @@ impl PredinexContract {
             return Err(ContractError::InvalidOutcome);
         }
 
+        // #1741 — A mirror settlement finalizes a market resolution, so it must
+        // pass the same oracle freshness gate as every other resolution path.
+        // The source pool may have settled long before the bridge delivers the
+        // proof; without this check a stale feed could still finalize the
+        // cross-chain resolution.
+        Self::check_oracle_freshness(&env, source_pool_id)?;
+
         // #1250 — The mirror may only be settled to the outcome the source pool
         // actually settled to. Rejects a source that has not settled (or has
         // since been disputed) and any outcome that disagrees with it.

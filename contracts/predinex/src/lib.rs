@@ -37,6 +37,7 @@ mod issue_1621_1624_tests;
 mod issue_1704_tests;
 mod issue_1705_tests;
 mod issue_1706_tests;
+mod issue_1744_1745_tests;
 mod lp_settlement_tests;
 mod lp_tests;
 mod multi_asset_tests;
@@ -1737,6 +1738,11 @@ pub enum ContractError {
     DuplicateWebhookEventType = 101,
     InvalidTradeBatchSize = 102,
     DuplicateOracleReport = 103,
+    /// #1744 — A pool id about to be handed out by the counter already has a
+    /// pool stored under it. Only reachable if the counter regresses (manual
+    /// storage repair, restore from an older snapshot); creation must refuse to
+    /// overwrite an existing market instead of silently shadowing it.
+    DuplicateMarketId = 104,
 }
 
 /// #176 — Settlement source tag indicating who initiated pool settlement.
@@ -1997,6 +2003,11 @@ pub struct PoolExtendedMetadata {
 const MAX_RESOLUTION_CRITERIA_LENGTH: u32 = 2_000;
 const MAX_EXTERNAL_LINKS_LENGTH: u32 = 2_500;
 const MAX_COVER_IMAGE_URL_LENGTH: u32 = 500;
+/// #1745 — Maximum number of pipe-separated reference pointers stored in
+/// `PoolExtendedMetadata::external_links`.
+const MAX_EXTERNAL_LINK_POINTERS: u32 = 5;
+/// #1745 — Maximum length in bytes of a single reference pointer entry.
+const MAX_METADATA_POINTER_LENGTH: u32 = 500;
 
 /// #680 — A single entry in a pool's leaderboard.
 #[derive(Clone)]
@@ -4705,7 +4716,23 @@ impl PredinexContract {
                 .set(&DataKey::Treasury, &next_treasury);
         }
 
-        let pool_id = Self::get_pool_counter(env) + 1;
+        // #1744 — Allocate the next market id with a collision guard. The id
+        // normally comes from a monotonic counter, but a regressed counter
+        // (manual repair, restore from an older snapshot) would hand out an id
+        // whose storage slot already holds a live pool; writing it would
+        // silently replace that market's creator, stakes, and status. Refuse
+        // with a typed error instead of overwriting, and fail closed on
+        // counter exhaustion rather than wrapping to an existing id.
+        let pool_id = Self::get_pool_counter(env)
+            .checked_add(1)
+            .ok_or(ContractError::PoolTotalOverflow)?;
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::Pool(pool_id))
+        {
+            return Err(ContractError::DuplicateMarketId);
+        }
         let expiry = created_at
             .checked_add(duration)
             .ok_or(ContractError::ExpiryOverflow)?;
@@ -9803,6 +9830,44 @@ impl PredinexContract {
         }
         if let Some(ref links) = metadata.external_links {
             if links.len() > MAX_EXTERNAL_LINKS_LENGTH {
+                return Err(ContractError::DescriptionTooLong);
+            }
+            // #1745 — Bound every metadata pointer individually, not just the
+            // concatenated blob. The field is documented as at most five
+            // pipe-separated URLs of at most 500 bytes each; without this
+            // per-entry check a caller could store fewer, oversized pointers
+            // (or empty ones) that downstream consumers parsing the field entry
+            // by entry would read past their documented bounds.
+            let raw_len = links.len() as usize;
+            let mut raw = vec![0u8; raw_len];
+            links.copy_into_slice(&mut raw);
+            if raw_len == 0 {
+                return Err(ContractError::DescriptionTooLong);
+            }
+            let mut pointers: u32 = 1;
+            let mut current_len: u32 = 0;
+            for byte in raw.iter() {
+                if *byte == b'|' {
+                    if current_len == 0 {
+                        return Err(ContractError::DescriptionTooLong);
+                    }
+                    pointers = pointers
+                        .checked_add(1)
+                        .ok_or(ContractError::DescriptionTooLong)?;
+                    if pointers > MAX_EXTERNAL_LINK_POINTERS {
+                        return Err(ContractError::DescriptionTooLong);
+                    }
+                    current_len = 0;
+                } else {
+                    current_len = current_len
+                        .checked_add(1)
+                        .ok_or(ContractError::DescriptionTooLong)?;
+                    if current_len > MAX_METADATA_POINTER_LENGTH {
+                        return Err(ContractError::DescriptionTooLong);
+                    }
+                }
+            }
+            if current_len == 0 {
                 return Err(ContractError::DescriptionTooLong);
             }
         }

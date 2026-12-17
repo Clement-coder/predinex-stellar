@@ -76,6 +76,21 @@ Route 404s use the same shape with `"code": "NOT_FOUND"` and include
   `bot/src/logger.ts` (configured through `bot/src/config.ts`).
 - Tracing remains opt-in via `OTEL_TRACING_ENABLED` for both services.
 
+## Retention and alerting
+
+The settlement bot's Docker Compose configuration uses the `json-file` driver
+with 20 MB files and five files maximum, bounding the local log buffer to
+approximately 100 MB per container. Docker removes the oldest rotated file when
+the limit is reached. This is a size-based local buffer, not a time guarantee.
+Production log aggregation must retain application logs for 30 days and apply
+that retention at the provider or collector.
+
+Settlement failures emit the structured `settlement_job_failed` error event,
+including the failed pool IDs and errors. Configure the log provider to alert
+on this event. When `WEBHOOK_URL` is configured, the bot also sends the existing
+`settlement_cycle` notification with each failed attempt in its payload; see
+the [bot deployment guide](../bot/DEPLOYMENT.md#failed-settlement-alerting).
+
 ## Testing guidance
 
 - API tests can read the correlation ID from response headers

@@ -70,6 +70,21 @@ DRY_RUN=true npm start
 
 ---
 
+## Failed Settlement Alerting
+
+Each cycle with failed settlement attempts writes a `settlement_job_failed`
+error log containing the cycle, affected pool IDs, and transaction errors.
+Configure the log provider to alert on this event. If `WEBHOOK_URL` is set,
+the bot also sends the existing `settlement_cycle` webhook with failed attempts
+in its payload; webhook delivery can be signed with `WEBHOOK_SECRET`.
+
+The bot's Docker Compose logging policy keeps five 20 MB rotated files (about
+100 MB maximum local storage per container). For production, forward logs to a
+centralized provider with the 30-day retention policy described in
+[`docs/LOGGING.md`](../docs/LOGGING.md).
+
+---
+
 ## Auto-Settlement and Oracle Integration
 
 By default, `AUTO_SETTLE_ENABLED=false`. In this mode the bot is an **alerting

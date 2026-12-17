@@ -27,6 +27,8 @@ export default function PendingTransactionRecovery() {
     }
 
     function reconcile() {
+      // Skip RPC calls while the tab is hidden; the next visible tick catches up.
+      if (typeof document !== 'undefined' && document.hidden) return;
       for (const [hash, submittedAt] of pending) {
         if (Date.now() - submittedAt >= PENDING_TTL_MS) {
           finish(hash);

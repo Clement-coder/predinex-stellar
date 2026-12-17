@@ -5,6 +5,7 @@ const log = createScopedLogger('PoolDetailPage');
 import Link from "next/link";
 import { use, useEffect, useState, useCallback, useRef } from "react";
 import { useWallet } from '@/components/WalletAdapterProvider';
+import { useVisibilityAwarePolling } from '../../lib/hooks/useVisibilityAwarePolling';
 import { predinexReadApi } from "../../lib/adapters/predinex-read-api";
 import type { Pool } from "../../lib/adapters/types";
 import type { PoolExtendedMetadata } from "../../lib/soroban-read-api";
@@ -135,22 +136,21 @@ export default function PoolDetail({ params }: { params: Promise<{ id: string }>
 
 
     // Auto-refresh every 10 seconds and announce updates to screen readers.
-    useEffect(() => {
-        const interval = setInterval(async () => {
-            try {
-                await fetchPool();
-                await fetchUserBet();
-                // Announce the update to screen readers
-                const liveRegion = document.getElementById('live-pool-update');
-                if (liveRegion) {
-                    liveRegion.textContent = 'Pool updated';
-                }
-            } catch (e) {
-                log.error('Auto-refresh failed:', e);
+    // Paused while the tab is hidden; resumes with an immediate poll on return.
+    const autoRefresh = useCallback(async () => {
+        try {
+            await fetchPool();
+            await fetchUserBet();
+            const liveRegion = document.getElementById('live-pool-update');
+            if (liveRegion) {
+                liveRegion.textContent = 'Pool updated';
             }
-        }, 10_000);
-        return () => clearInterval(interval);
+        } catch (e) {
+            log.error('Auto-refresh failed:', e);
+        }
     }, [fetchPool, fetchUserBet]);
+
+    useVisibilityAwarePolling(autoRefresh, 10_000, { immediate: false });
 
     // Loading skeleton.
     if (isLoading) return <LoadingSkeleton />;

@@ -63,6 +63,7 @@ DRY_RUN=true npm start
 | `WEBHOOK_FAILURE_WINDOW_SECONDS` | — | `900` | Rolling failure window in seconds |
 | `WEBHOOK_TIMEOUT_MS` | — | `10000` | Timeout for one webhook delivery attempt |
 | `LOG_LEVEL` | — | `info` | `debug`, `info`, `warn`, `error` |
+| `BOT_COMMAND_SECRET` | — | — | HMAC-SHA256 secret for verifying signed admin commands (≥ 16 chars). Set this in production to reject unsigned control requests. |
 
 > **Security note**: `BOT_SECRET_KEY` gives full admin control over the contract.
 > Treat it like a root password. Use a secrets manager in production — never
@@ -319,9 +320,54 @@ function verifyWebhook(body: string, secret: string, header: string): boolean {
 - [ ] Bot wallet holds only enough XLM for transaction fees (~1 XLM buffer is sufficient)
 - [ ] `BOT_SECRET_KEY` is stored in a secrets manager (Railway secrets, Fly secrets, AWS Secrets Manager, etc.) — never in source control or plaintext files
 - [ ] `WEBHOOK_SECRET` is set so webhook consumers can verify requests
+- [ ] `BOT_COMMAND_SECRET` is set (≥ 16 chars) so the bot rejects unsigned admin commands
 - [ ] Firewall / egress rules allow only the Soroban RPC endpoint
 - [ ] Alerts configured for `error`-level log messages
 - [ ] `DRY_RUN=true` tested before enabling `AUTO_SETTLE_ENABLED=true` in production
+
+---
+
+## Signed Admin Commands
+
+The bot can verify signed commands before acting on privileged operations.
+Any caller (admin tooling, CI pipeline, control plane) must sign its request
+with the `BOT_COMMAND_SECRET` using HMAC-SHA256 and include two headers:
+
+| Header | Value |
+|---|---|
+| `X-Predinex-Timestamp` | Unix epoch seconds (integer string) |
+| `X-Predinex-Signature` | `sha256=<hex digest>` |
+
+The signature covers the request body and timestamp:
+
+```
+HMAC-SHA256(key=BOT_COMMAND_SECRET, message="${timestamp}:${bodyString}")
+```
+
+The bot rejects any command whose timestamp is more than 5 minutes old
+(replay protection) or whose signature does not match.
+
+Use the `signCommand` helper from `bot/src/signed-command.ts` in admin tooling:
+
+```typescript
+import { signCommand } from "./signed-command.js";
+
+const body = JSON.stringify({ action: "pause_polling" });
+const { timestamp, signature } = signCommand(body, process.env.BOT_COMMAND_SECRET);
+
+fetch(botControlUrl, {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "X-Predinex-Timestamp": timestamp,
+    "X-Predinex-Signature": signature,
+  },
+  body,
+});
+```
+
+If `BOT_COMMAND_SECRET` is not set, the bot will reject all signed-command
+verification calls with a `missing_secret` error. Set the secret in production.
 
 ---
 

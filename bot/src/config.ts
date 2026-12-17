@@ -101,6 +101,16 @@ export interface BotConfig {
   // Health check
   healthCheckEnabled: boolean;
   healthCheckPort: number;
+
+  /**
+   * Optional HMAC-SHA256 secret used to verify signed admin commands.
+   * When set, any privileged command the bot receives must carry a valid
+   * X-Predinex-Signature header; commands without a valid signature are
+   * rejected before any action is taken.
+   * Leave null to disable signed-command verification (not recommended
+   * for production deployments that expose a control endpoint).
+   */
+  botCommandSecret: string | null;
 }
 
 function requireEnv(name: string, errors: string[]): string {
@@ -308,6 +318,12 @@ export function loadConfig(): BotConfig {
   const webhookTimeoutMs = parsePositiveInt(optionalEnv("WEBHOOK_TIMEOUT_MS", "10000"), "WEBHOOK_TIMEOUT_MS", errors);
   const logLevel = parseLogLevel(optionalEnv("LOG_LEVEL", "info"));
 
+  // Signed-command secret: optional, but strongly recommended in production.
+  const botCommandSecret = process.env["BOT_COMMAND_SECRET"]?.trim() || null;
+  if (botCommandSecret !== null && botCommandSecret.length < 16) {
+    errors.push(`BOT_COMMAND_SECRET must be at least 16 characters long`);
+  }
+
   const healthCheckEnabled =
     optionalEnv("HEALTH_CHECK_ENABLED", "true").toLowerCase() === "true";
   const healthCheckPort = parsePositiveInt(optionalEnv("HEALTH_CHECK_PORT", "3000"), "HEALTH_CHECK_PORT", errors);
@@ -371,5 +387,6 @@ export function loadConfig(): BotConfig {
     logLevel,
     healthCheckEnabled,
     healthCheckPort,
+    botCommandSecret,
   };
 }
